@@ -1,0 +1,12 @@
+{
+  "days": [
+    {
+      "date": "2026-08-03",
+      "blue_hour": {"morning": {"begin": "2026-08-03T05:45:22-07:00"}, "evening": {"end": "2026-08-03T20:30:54-07:00"}},
+      "golden_hour": {"morning": {"end": "2026-08-03T06:48:35-07:00"}, "evening": {"begin": "2026-08-03T19:27:50-07:00"}},
+      "solar_position": {"sunrise_azimuth": 67.91, "sunset_azimuth": 291.90},
+      "moonrise": "2026-08-03T22:43:19-07:00",
+      "lunar_position": {"moonrise_azimuth": 77.05}
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+"""Loading of the locally administered Python configuration file."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import importlib.util
+from pathlib import Path
+from types import ModuleType
+
+
+class ConfigurationError(ValueError):
+    """Raised when local configuration is missing or invalid."""
+
+
+@dataclass(frozen=True)
+class Config:
+    astronomy_api_base_url: str
+    latitude: float
+    longitude: float
+    moonrise_before_minutes: int
+    moonrise_after_minutes: int
+    state_directory: Path
+    http_timeout_seconds: float = 20.0
+    lock_timeout_seconds: float = 10.0
+
+    @property
+    def astronomy_state_path(self) -> Path:
+        return self.state_directory / "astronomy.json"
+
+    @property
+    def schedule_state_path(self) -> Path:
+        return self.state_directory / "camera_schedule.json"
+
+
+def _value(module: ModuleType, name: str) -> object:
+    value = getattr(module, name, None)
+    if value is None:
+        raise ConfigurationError(f"Configuration requires {name}")
+    return value
+
+
+def load_config(path: Path | str | None = None) -> Config:
+    config_path = Path(path) if path else Path(__file__).resolve().parents[2] / "config" / "astro_ptz.py"
+    config_path = config_path.expanduser().resolve()
+    if not config_path.is_file():
+        raise ConfigurationError(f"Configuration file not found: {config_path}")
+    spec = importlib.util.spec_from_file_location("astro_ptz_local_config", config_path)
+    if spec is None or spec.loader is None:
+        raise ConfigurationError(f"Cannot load configuration: {config_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        state_directory = Path(str(_value(module, "STATE_DIRECTORY"))).expanduser()
+        if not state_directory.is_absolute():
+            state_directory = config_path.parent / state_directory
+        config = Config(
+            astronomy_api_base_url=str(_value(module, "ASTRONOMY_API_BASE_URL")).rstrip("?"),
+            latitude=float(_value(module, "LATITUDE")), longitude=float(_value(module, "LONGITUDE")),
+            moonrise_before_minutes=int(getattr(module, "MOONRISE_BEFORE_MINUTES", 5)),
+            moonrise_after_minutes=int(getattr(module, "MOONRISE_AFTER_MINUTES", 20)),
+            state_directory=state_directory.resolve(),
+            http_timeout_seconds=float(getattr(module, "HTTP_TIMEOUT_SECONDS", 20)),
+            lock_timeout_seconds=float(getattr(module, "LOCK_TIMEOUT_SECONDS", 10)),
+        )
+    except (TypeError, ValueError) as exc:
+        raise ConfigurationError(f"Invalid configuration: {exc}") from exc
+    if not config.astronomy_api_base_url.startswith(("http://", "https://")):
+        raise ConfigurationError("ASTRONOMY_API_BASE_URL must be http(s)")
+    if not -90 <= config.latitude <= 90 or not -180 <= config.longitude <= 180:
+        raise ConfigurationError("Latitude/longitude are out of range")
+    if config.moonrise_before_minutes < 0 or config.moonrise_after_minutes <= 0:
+        raise ConfigurationError("Moonrise durations must be non-negative/positive")
+    return config
