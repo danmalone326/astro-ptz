@@ -1,0 +1,33 @@
+# Python virtual environment
+.venv/
+
+# Python bytecode/cache
+__pycache__/
+*.py[cod]
+
+# Test/tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Build/package artifacts
+build/
+dist/
+*.egg-info/
+
+# Local configuration
+config/astro_ptz.py
+
+# Runtime state
+state/
+*.lock
+*.tmp
+
+# Logs
+*.log
+
+# Editor/OS files
+.vscode/
+.DS_Store
