@@ -7,6 +7,7 @@ from typing import Any, Callable
 from .astronomy_client import AstronomyClient, build_request_url
 from .config import Config
 from .state import JsonStateStore
+from .time_utils import local_iso, localize_metadata
 
 ALIASES = ("yesterday", "today", "tomorrow", "day_after_tomorrow", "three_days_ahead")
 
@@ -17,12 +18,6 @@ def initial_state() -> dict[str, Any]:
             "last_successful_request_url": None, "last_error": None}
 def utc_now() -> datetime: return datetime.now(timezone.utc)
 
-
-def local_iso(value: datetime) -> str:
-    """Serialize generated metadata in the host's local, offset-aware timezone."""
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError("Clock returned a timezone-naive datetime")
-    return value.astimezone().isoformat(timespec="seconds")
 
 def normalize_state(state: dict[str, Any], today: date) -> dict[str, Any]:
     result = initial_state(); result.update(state)
@@ -35,6 +30,8 @@ def normalize_state(state: dict[str, Any], today: date) -> dict[str, Any]:
     result["missing_dates"] = [day for day in required if day not in result["days"]]
     result["stale"] = bool(result["missing_dates"])
     result["refresh_in_progress"] = False
+    for field in ("last_attempt", "last_refresh"):
+        result[field] = localize_metadata(result.get(field))
     return result
 
 class AstronomyService:

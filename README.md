@@ -38,4 +38,4 @@ Suggested cron entries (chain build only after a successful refresh):
 
 The cache window is yesterday through three days ahead. Scheduling constructs a continuous timestamp-ordered solar schedule, adds moonrise captures only when the entire configured window fits one transition, validates continuity, and persists only valid schedules.
 
-Astronomy event times and astronomy refresh metadata (`last_attempt` and `last_refresh`) are serialized with the host's local UTC offset.
+Astronomy event times and all generated state metadata (`last_attempt`, `last_refresh`, `generated_at`, `previous_generated_at`, and `source_astronomy_refresh`) are serialized with the host's local UTC offset. Existing valid astronomy metadata is converted on the next astronomy-state update; existing schedule metadata is converted when the schedule is next rebuilt.

@@ -23,3 +23,7 @@ def test_refresh_and_failure_preserves_cache(config, now, days):
 def test_midnight_aliases_missing(days):
     state = normalize_state({"days": {key: value for key, value in days.items() if key != "2026-08-06"}}, date(2026, 8, 3))
     assert state["aliases"]["today"] == "2026-08-03" and state["aliases"]["three_days_ahead"] is None and state["stale"]
+
+def test_normalization_migrates_legacy_utc_metadata():
+    state = normalize_state({"last_attempt": "2026-08-03T12:00:00Z", "last_refresh": "2026-08-03T12:00:00+00:00"}, date(2026, 8, 3))
+    assert state["last_attempt"] == state["last_refresh"] == "2026-08-03T05:00:00-07:00"
