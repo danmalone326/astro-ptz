@@ -1387,31 +1387,42 @@ The initial migration milestone is complete when all of the following are true:
 * README explains development and cron usage
 * no actual camera movement has yet been implemented
 
+
+## Current milestone: PTZ discovery and calibration foundation
+
+The astronomy-cache and schedule-generation migration milestone is complete.
+
+The current milestone is to add ONVIF/PTZ discovery and calibration infrastructure without implementing autonomous schedule execution.
+
+Goals:
+
+1. Select and integrate a maintained Python ONVIF client library.
+2. Discover camera ONVIF/PTZ capabilities.
+3. Read and report current PTZ position.
+4. Discover supported pan, tilt, and zoom coordinate ranges where available.
+5. Define a camera-independent PTZ abstraction.
+6. Define persistent calibration data structures.
+7. Provide CLI tools for inspecting the camera and collecting calibration data.
+8. Add unit tests using mocked ONVIF responses.
+9. Keep all camera credentials, addresses, and device-specific private values out of committed files.
+
+The initial test camera is a Sunba P636 V2, but the implementation should remain portable to standard ONVIF PTZ cameras.
+
+Calibration is required. Do not assume that astronomical azimuth maps directly or linearly to the camera's ONVIF pan coordinate.
+
+This milestone may include explicit manual PTZ movement commands for calibration and testing, but it must not include autonomous or unattended schedule-driven camera movement.
+
+Any camera movement command must be clearly explicit in the CLI and must not be invoked as a side effect of read-only inspection commands.
+
+Calibration persistence should remain logically separate from astronomy state and schedule state.
+
+Do not couple schedule generation directly to ONVIF transport logic.
+
 ---
 
 # 38. Future Milestones
 
-After the migration milestone:
-
-## Milestone 2: ONVIF discovery and PTZ adapter
-
-* evaluate maintained Python ONVIF libraries
-* connect to Sunba P636 V2
-* inspect PTZ profiles
-* inspect absolute movement spaces
-* query current PTZ status
-* perform safe absolute moves
-* isolate camera quirks
-
-## Milestone 3: Calibration
-
-* collect azimuth-to-pan calibration points
-* persist calibration
-* interpolate target camera positions
-* validate interpolation
-* add tilt and zoom strategy
-
-## Milestone 4: Schedule execution
+## Schedule execution
 
 * determine active schedule segment
 * interpolate desired PTZ position from segment progress
@@ -1421,7 +1432,7 @@ After the migration milestone:
 * handle cron invocation frequency
 * handle stale schedule safely
 
-## Milestone 5: Timelapse integration
+## Timelapse integration
 
 * settle time after movement
 * image capture

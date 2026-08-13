@@ -336,24 +336,34 @@ Requirements:
 
 Prefer standard-library mechanisms when reasonable.
 
-## Future ONVIF phase
+## ONVIF/PTZ phase
 
-Do not implement this yet, but preserve architectural separation for it.
+The astronomy-cache and schedule-generation migration milestone is complete.
 
-The future ONVIF layer should:
+The next development phase is ONVIF/PTZ integration and calibration.
 
-* use a maintained Python ONVIF library if one reliably supports required PTZ operations
-* avoid implementing raw SOAP/WS-Security unless necessary
-* support standards-based cameras rather than hard-coding Sunba-specific behavior
-* initially target the Sunba P636 V2 for testing
-* support absolute PTZ movement
-* read PTZ capabilities and coordinate ranges
-* support camera-position calibration against real-world azimuth
-* keep astronomy/scheduling code independent from ONVIF
+Preserve architectural separation between:
 
-Calibration will likely use multiple measured mapping points from astronomical azimuth to ONVIF pan coordinates and interpolate between them.
+- astronomy data acquisition
+- schedule generation
+- camera/PTZ communication
+- camera calibration
+- schedule execution
 
-Do not assume the mapping is linear until it is measured.
+Initial PTZ work should focus on capability discovery, position inspection,
+calibration infrastructure, and test tooling.
+
+Do not implement autonomous schedule execution or unattended camera movement
+until ONVIF behavior and calibration have been tested and documented.
+
+Use a maintained Python ONVIF library rather than implementing the ONVIF
+protocol directly unless there is a demonstrated compatibility reason not to.
+
+The initial test camera is a Sunba P636 V2, but camera-facing abstractions
+should remain portable to standard ONVIF PTZ cameras.
+
+Do not assume astronomical azimuth maps directly or linearly to ONVIF pan
+coordinates. Calibration is required.
 
 ## Testing
 
