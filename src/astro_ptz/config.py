@@ -21,6 +21,11 @@ class Config:
     state_directory: Path
     http_timeout_seconds: float = 20.0
     lock_timeout_seconds: float = 10.0
+    camera_host: str | None = None
+    camera_port: int = 80
+    camera_username: str | None = None
+    camera_password: str | None = None
+    camera_ptz_profile_token: str | None = None
 
     @property
     def astronomy_state_path(self) -> Path:
@@ -29,6 +34,9 @@ class Config:
     @property
     def schedule_state_path(self) -> Path:
         return self.state_directory / "camera_schedule.json"
+    @property
+    def calibration_state_path(self) -> Path:
+        return self.state_directory / "ptz_calibration.json"
 
 
 def _value(module: ModuleType, name: str) -> object:
@@ -60,6 +68,9 @@ def load_config(path: Path | str | None = None) -> Config:
             state_directory=state_directory.resolve(),
             http_timeout_seconds=float(getattr(module, "HTTP_TIMEOUT_SECONDS", 20)),
             lock_timeout_seconds=float(getattr(module, "LOCK_TIMEOUT_SECONDS", 10)),
+            camera_host=getattr(module, "CAMERA_HOST", None), camera_port=int(getattr(module, "CAMERA_PORT", 80)),
+            camera_username=getattr(module, "CAMERA_USERNAME", None), camera_password=getattr(module, "CAMERA_PASSWORD", None),
+            camera_ptz_profile_token=getattr(module, "CAMERA_PTZ_PROFILE_TOKEN", None),
         )
     except (TypeError, ValueError) as exc:
         raise ConfigurationError(f"Invalid configuration: {exc}") from exc
@@ -69,4 +80,8 @@ def load_config(path: Path | str | None = None) -> Config:
         raise ConfigurationError("Latitude/longitude are out of range")
     if config.moonrise_before_minutes < 0 or config.moonrise_after_minutes <= 0:
         raise ConfigurationError("Moonrise durations must be non-negative/positive")
+    camera_values = (config.camera_host, config.camera_username, config.camera_password)
+    if any(value is not None for value in camera_values) and not all(isinstance(value, str) and value for value in camera_values):
+        raise ConfigurationError("CAMERA_HOST, CAMERA_USERNAME, and CAMERA_PASSWORD must be configured together")
+    if not 1 <= config.camera_port <= 65535: raise ConfigurationError("CAMERA_PORT is out of range")
     return config

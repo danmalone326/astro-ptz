@@ -1,0 +1,27 @@
+"""Locked, atomic storage for observed azimuth-to-camera-coordinate points."""
+from __future__ import annotations
+from datetime import datetime, timezone
+from uuid import uuid4
+from typing import Any
+from ..config import Config
+from ..state import JsonStateStore
+from ..time_utils import local_iso
+from .models import Position
+
+class CalibrationService:
+    def __init__(self, config: Config) -> None: self.store = JsonStateStore(config.calibration_state_path, config.lock_timeout_seconds)
+    def list(self) -> dict[str, Any]:
+        state = self.store.read({"points": []}); state.setdefault("points", []); return state
+    def add(self, azimuth: float, position: Position, note: str | None = None, method: str | None = None) -> dict[str, Any]:
+        if not 0 <= azimuth <= 360: raise ValueError("Azimuth must be between 0 and 360 degrees")
+        if position.pan is None: raise ValueError("Camera did not report a pan coordinate")
+        with self.store.locked():
+            state = self.store.read_unlocked({"points": []}); state.setdefault("points", [])
+            point = {"id": str(uuid4()), "recorded_at": local_iso(datetime.now(timezone.utc)), "azimuth_degrees": azimuth, "pan": position.pan, "tilt": position.tilt, "zoom": position.zoom, "note": note, "method": method or "onvif-current-position"}
+            state["points"].append(point); self.store.write_unlocked(state); return point
+    def remove(self, point_id: str) -> bool:
+        with self.store.locked():
+            state = self.store.read_unlocked({"points": []}); points = state.get("points", [])
+            kept = [point for point in points if point.get("id") != point_id]
+            if len(kept) == len(points): return False
+            state["points"] = kept; self.store.write_unlocked(state); return True

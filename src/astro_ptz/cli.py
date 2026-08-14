@@ -5,6 +5,8 @@ from .astronomy import AstronomyService
 from .config import ConfigurationError, load_config
 from .schedule_service import ScheduleService
 from .state import JsonStateStore, StateError
+from .ptz.calibration import CalibrationService
+from .ptz.onvif_adapter import OnvifPtzAdapter, PtzError
 
 def emit(value: object, as_json: bool) -> None:
     if as_json: print(json.dumps(value, indent=2, sort_keys=True))
@@ -19,14 +21,37 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="group", required=True)
     astronomy = commands.add_parser("astronomy"); a = astronomy.add_subparsers(dest="action", required=True)
     schedule = commands.add_parser("schedule"); s = schedule.add_subparsers(dest="action", required=True)
+    ptz = commands.add_parser("ptz"); p = ptz.add_subparsers(dest="action", required=True)
     for sub in (a.add_parser("refresh"), a.add_parser("show"), s.add_parser("build"), s.add_parser("show")):
         sub.add_argument("--json", action="store_true")
     commands.add_parser("status").add_argument("--json", action="store_true")
+    for name in ("info", "profiles", "position", "capabilities", "calibration-show"):
+        p.add_parser(name).add_argument("--json", action="store_true")
+    move = p.add_parser("move-absolute", help="Explicitly send an absolute PTZ move")
+    move.add_argument("--pan", type=float, required=True); move.add_argument("--tilt", type=float, required=True); move.add_argument("--zoom", type=float); move.add_argument("--json", action="store_true")
+    add = p.add_parser("calibration-add", help="Record current camera position against an observed azimuth")
+    add.add_argument("--azimuth", type=float, required=True); add.add_argument("--note"); add.add_argument("--json", action="store_true")
+    remove = p.add_parser("calibration-remove", help="Remove a calibration point")
+    remove.add_argument("point_id"); remove.add_argument("--json", action="store_true")
     return root
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         config = load_config(args.config); astronomy = AstronomyService(config); schedule = ScheduleService(config)
+        if args.group == "ptz":
+            calibration = CalibrationService(config)
+            if args.action == "calibration-show":
+                state = calibration.list(); emit(state if args.json else {"point_count": len(state["points"]), "points": state["points"]}, args.json); return 0
+            if args.action == "calibration-remove":
+                removed = calibration.remove(args.point_id); emit({"removed": removed, "id": args.point_id}, args.json); return 0 if removed else 1
+            adapter = OnvifPtzAdapter(config)
+            if args.action == "info": value = adapter.info()
+            elif args.action == "profiles": value = {"profiles": [profile.as_dict() for profile in adapter.profiles()], "selected_profile": adapter.selected_profile().as_dict()}
+            elif args.action == "position": value = adapter.position().as_dict()
+            elif args.action == "capabilities": value = adapter.capabilities().as_dict()
+            elif args.action == "move-absolute": value = adapter.move_absolute(args.pan, args.tilt, args.zoom).as_dict()
+            else: value = calibration.add(args.azimuth, adapter.position(), args.note)
+            emit(value, args.json); return 0
         if args.group == "astronomy" and args.action == "refresh":
             ok, state = astronomy.refresh(); emit(summary(state, "astronomy") if not args.json else state, args.json); return 0 if ok else 1
         if args.group == "astronomy": emit(astronomy.initialize() if args.json else summary(astronomy.initialize(), "astronomy"), args.json); return 0
@@ -37,6 +62,6 @@ def main(argv: list[str] | None = None) -> int:
         astronomy_state = astronomy.initialize(); schedule_state = schedule.store.read({})
         value = {"astronomy": summary(astronomy_state, "astronomy"), "schedule": summary(schedule_state, "schedule")}
         emit(value, args.json); return 0
-    except (ConfigurationError, StateError, OSError, ValueError) as exc:
+    except (ConfigurationError, StateError, PtzError, OSError, ValueError) as exc:
         print(f"astro-ptz: {exc}", file=sys.stderr); return 2
 if __name__ == "__main__": raise SystemExit(main())

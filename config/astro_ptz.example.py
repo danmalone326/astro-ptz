@@ -9,3 +9,11 @@ MOONRISE_AFTER_MINUTES = 20
 STATE_DIRECTORY = "../state"
 HTTP_TIMEOUT_SECONDS = 20
 LOCK_TIMEOUT_SECONDS = 10
+
+# ONVIF/PTZ inspection and explicit manual testing only.
+CAMERA_HOST = "192.0.2.10"
+CAMERA_PORT = 80
+CAMERA_USERNAME = "example-user"
+CAMERA_PASSWORD = "example-password"
+# Optional: select a particular ONVIF media profile token.
+CAMERA_PTZ_PROFILE_TOKEN = None

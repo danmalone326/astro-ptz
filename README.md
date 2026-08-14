@@ -2,6 +2,8 @@
 
 Planning-only migration of the Node-RED Sun/Moon cache and camera scheduler. It consumes an external astronomy API; it does not calculate astronomy, run a daemon, or control ONVIF/PTZ hardware.
 
+PTZ discovery and calibration tooling is available, but autonomous schedule execution is deliberately not implemented.
+
 ## Setup
 
 ```bash
@@ -39,3 +41,32 @@ Suggested cron entries (chain build only after a successful refresh):
 The cache window is yesterday through three days ahead. Scheduling constructs a continuous timestamp-ordered solar schedule, adds moonrise captures only when the entire configured window fits one transition, validates continuity, and persists only valid schedules.
 
 Astronomy event times and all generated state metadata (`last_attempt`, `last_refresh`, `generated_at`, `previous_generated_at`, and `source_astronomy_refresh`) are serialized with the host's local UTC offset. Existing valid astronomy metadata is converted on the next astronomy-state update; existing schedule metadata is converted when the schedule is next rebuilt.
+
+## PTZ inspection and calibration
+
+The runtime dependency is `onvif-python` (v0.2.10 or newer), selected for its maintained Python 3 ONVIF client, built-in WSDL/service discovery, and PTZ support on Linux/Raspberry Pi. It is isolated behind `astro_ptz.ptz.OnvifPtzAdapter` so no ONVIF-library objects enter scheduling or calibration state.
+
+Configure `CAMERA_HOST`, `CAMERA_PORT`, `CAMERA_USERNAME`, and `CAMERA_PASSWORD` only in the ignored `config/astro_ptz.py`. These read-only commands do not move the camera:
+
+```bash
+.venv/bin/astro-ptz ptz info --json
+.venv/bin/astro-ptz ptz profiles --json
+.venv/bin/astro-ptz ptz capabilities --json
+.venv/bin/astro-ptz ptz position --json
+```
+
+`ptz move-absolute` is the only movement command and validates every supplied coordinate against camera-reported absolute ranges before sending it:
+
+```bash
+.venv/bin/astro-ptz ptz move-absolute --pan 0.0 --tilt 0.0 --zoom 0.0
+```
+
+Calibration points are stored separately in `ptz_calibration.json`. After manually aiming and visually identifying the real-world azimuth, record the *current* reported ONVIF position:
+
+```bash
+.venv/bin/astro-ptz ptz calibration-add --azimuth 123.4 --note "ridge marker"
+.venv/bin/astro-ptz ptz calibration-show --json
+.venv/bin/astro-ptz ptz calibration-remove POINT_ID
+```
+
+Points retain an ID, local-offset timestamp, observed azimuth, reported pan/tilt/zoom, note, and collection method. No interpolation or automated camera movement is performed.
