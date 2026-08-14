@@ -1418,6 +1418,14 @@ Calibration persistence should remain logically separate from astronomy state an
 
 Do not couple schedule generation directly to ONVIF transport logic.
 
+## Calibration fitting and azimuth resolution
+
+Calibration observations are approximate visual landmark measurements. Preserve raw points, then fit a single least-squares linear model from circular astronomical azimuth to ONVIF pan. The fitting process must algorithmically evaluate azimuth unwrap branches so points on opposite sides of north, such as 353° and 8°, can remain continuous.
+
+Persist the accepted model with its slope, intercept, unwrap reference, residual statistics, timestamp, status, and warning summary in the separate calibration state file. Keep raw points intact. Warn about residual outliers; a fit exceeding the configured RMS acceptance threshold must not replace a previously valid model.
+
+Provide explicit fitting and read-only azimuth-resolution commands. Resolution normalizes physical azimuth to the 0–360° circle, selects the matching saved unwrap branch, calculates pan, and validates it against the reported camera pan range. It must never move the camera. Schedule execution remains a later milestone.
+
 ---
 
 # 38. Future Milestones

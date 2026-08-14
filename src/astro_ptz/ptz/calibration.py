@@ -7,6 +7,7 @@ from ..config import Config
 from ..state import JsonStateStore
 from ..time_utils import local_iso
 from .models import Position
+from .fitting import FitError, fit, resolve
 
 class CalibrationService:
     def __init__(self, config: Config) -> None: self.store = JsonStateStore(config.calibration_state_path, config.lock_timeout_seconds)
@@ -25,3 +26,33 @@ class CalibrationService:
             kept = [point for point in points if point.get("id") != point_id]
             if len(kept) == len(points): return False
             state["points"] = kept; self.store.write_unlocked(state); return True
+    def fit(self, warning_degrees: float, max_rms_degrees: float, pan_minimum: float | None = None, pan_maximum: float | None = None, pan_is_circular: bool = False) -> tuple[bool, dict[str, Any]]:
+        if pan_minimum is None or pan_maximum is None or pan_minimum >= pan_maximum:
+            raise FitError("A camera-reported pan range is required to fit calibration")
+        with self.store.locked():
+            state = self.store.read_unlocked({"points": []}); state.setdefault("points", [])
+            previous = state.get("model")
+            try:
+                result = fit(state["points"], warning_degrees, max_rms_degrees)
+            except FitError as exc:
+                state["last_fit"] = {"valid": False, "error": str(exc)}; self.store.write_unlocked(state); return False, state
+            result["model"]["pan_range"] = {"minimum": pan_minimum, "maximum": pan_maximum}
+            result["model"]["pan_is_circular"] = pan_is_circular
+            state["last_fit"] = result
+            if result["model"]["valid"]: state["model"] = result["model"]
+            elif previous is not None: state["model"] = previous
+            self.store.write_unlocked(state); return result["model"]["valid"], state
+    def resolve(self, azimuth: float, pan_minimum: float | None = None, pan_maximum: float | None = None) -> dict[str, Any]:
+        state = self.list(); model = state.get("model")
+        if not isinstance(model, dict): raise FitError("No persisted calibration model; run ptz calibration-fit first")
+        # Backward-compatible bounds reconstruction for models saved before v1 added them.
+        if "unwrapped_min_degrees" not in model or "unwrapped_max_degrees" not in model:
+            diagnostics = state.get("last_fit", {}).get("points", [])
+            values = [point.get("unwrapped_azimuth_degrees") for point in diagnostics if isinstance(point.get("unwrapped_azimuth_degrees"), (int, float))]
+            if values: model = {**model, "unwrapped_min_degrees": min(values), "unwrapped_max_degrees": max(values)}
+        stored_range = model.get("pan_range")
+        if isinstance(stored_range, dict):
+            pan_minimum, pan_maximum = stored_range.get("minimum"), stored_range.get("maximum")
+        if pan_minimum is None or pan_maximum is None:
+            raise FitError("Saved calibration model has no camera pan range; run ptz calibration-fit again")
+        return resolve(model, azimuth, pan_minimum, pan_maximum)
