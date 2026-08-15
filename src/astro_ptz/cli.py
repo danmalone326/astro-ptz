@@ -37,6 +37,7 @@ def parser() -> argparse.ArgumentParser:
     apply_current = s.add_parser("apply-current", help="Inspect or explicitly apply the current planned pan target")
     apply_current.add_argument("--at", help="ISO-8601 evaluation timestamp with timezone offset")
     apply_current.add_argument("--move", action="store_true", help="Perform exactly one absolute pan move")
+    apply_current.add_argument("--axes", choices=("pan", "all"), default="pan", help="Axes to command with --move (default: pan)")
     apply_current.add_argument("--no-wait", action="store_true", help="Return after the one move without post-move verification")
     apply_current.add_argument("--allow-historical-time", action="store_true", help="Required with --move and --at")
     apply_current.add_argument("--json", action="store_true")
@@ -84,14 +85,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.group == "schedule" and args.action == "build":
             ok, state = schedule.build(); emit(summary(state, "schedule") if not args.json else state, args.json); return 0 if ok else 1
         if args.group == "schedule" and args.action == "resolve-ptz":
-            state = schedule.store.read({}); result = SchedulePtzResolver(CalibrationService(config)).resolve(state, args.segment_id)
+            state = schedule.store.read({}); result = SchedulePtzResolver(CalibrationService(config), config.ptz_framing).resolve(state, args.segment_id)
             emit(result, args.json); return 0 if result["valid"] else 1
         if args.group == "schedule" and args.action == "current":
             if args.at:
                 at = datetime.fromisoformat(args.at.replace("Z", "+00:00"))
                 if at.tzinfo is None or at.utcoffset() is None: raise CurrentScheduleError("--at must include a timezone offset")
             else: at = datetime.now().astimezone()
-            state = schedule.store.read({}); result = CurrentScheduleService(CalibrationService(config)).get_desired_ptz_state(state, at)
+            state = schedule.store.read({}); result = CurrentScheduleService(CalibrationService(config), config.ptz_framing).get_desired_ptz_state(state, at)
             emit(result, args.json); return 0
         if args.group == "schedule" and args.action == "apply-current":
             if args.move and args.at and not args.allow_historical_time: raise ApplyCurrentError("--move with --at requires --allow-historical-time")
@@ -100,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
                 if at.tzinfo is None or at.utcoffset() is None: raise ApplyCurrentError("--at must include a timezone offset")
             else: at = datetime.now().astimezone()
             if args.no_wait and not args.move: raise ApplyCurrentError("--no-wait requires --move")
-            state = schedule.store.read({}); result = ApplyCurrentService(config, CalibrationService(config), OnvifPtzAdapter(config)).apply(state, at, args.move, args.no_wait)
+            state = schedule.store.read({}); result = ApplyCurrentService(config, CalibrationService(config), OnvifPtzAdapter(config)).apply(state, at, args.move, args.no_wait, args.axes)
             emit(result, args.json)
             return 1 if result.get("moved") and result.get("verification_performed") and not result.get("within_tolerance") else 0
         if args.group == "schedule":

@@ -28,3 +28,12 @@ PTZ_MOVE_TOLERANCE_DEGREES = 3.0
 # One-shot move verification polls after the one AbsoluteMove command.
 PTZ_MOVE_WAIT_TIMEOUT_SECONDS = 15.0
 PTZ_MOVE_POLL_INTERVAL_SECONDS = 0.25
+PTZ_TILT_MOVE_TOLERANCE = 0.02
+PTZ_ZOOM_MOVE_TOLERANCE = 0.02
+
+# Per-target framing policy; choose values visually for your camera and site.
+PTZ_FRAMING = {
+    "sunrise": {"tilt": -0.50, "zoom": 0.20},
+    "sunset": {"tilt": -0.50, "zoom": 0.20},
+    "moonrise": {"tilt": -0.40, "zoom": 0.60},
+}

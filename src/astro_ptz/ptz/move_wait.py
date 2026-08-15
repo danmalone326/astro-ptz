@@ -53,8 +53,7 @@ def read_status(adapter: StatusReader) -> PtzStatus:
 def wait_for_completion(
     adapter: StatusReader,
     *,
-    desired_pan: float,
-    error_for: Callable[[float], dict[str, float | bool]],
+    error_for: Callable[[Position], dict[str, Any]],
     timeout_seconds: float,
     poll_interval_seconds: float,
     clock: Callable[[], float] = monotonic,
@@ -80,7 +79,7 @@ def wait_for_completion(
             last_move_status = status.move_status
             if status.position.pan is not None:
                 last_position = status.position
-                last_error = error_for(status.position.pan)
+                last_error = error_for(status.position)
                 if bool(last_error["within_tolerance"]):
                     return MoveWaitResult(last_position, last_error, poll_count, clock() - started, False, supported, last_read_error, last_move_status)
             else:

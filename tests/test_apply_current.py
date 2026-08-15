@@ -70,6 +70,13 @@ def test_no_wait_skips_all_post_move_reads_and_verification(config):
     assert len(adapter.moves) == 1 and adapter.status_reads == 0
     assert result["waited_for_completion"] is False and result["verification_performed"] is False and result["within_tolerance"] is None
 
+def test_all_axes_uses_planned_framing_once_while_pan_mode_preserves_actual(config):
+    config = config.__class__(**{**config.__dict__, "ptz_framing": {"sunrise": {"tilt": -.3, "zoom": .4}, "sunset": {"tilt": -.2, "zoom": .5}, "moonrise": {"tilt": -.1, "zoom": .6}}})
+    all_axes = FakeAdapter(); result = service(config, all_axes).apply(schedule(), at(1786734900000), move=True, no_wait=True, axes="all")
+    assert len(all_axes.moves) == 1 and all_axes.moves[0][1:] == (-.25, .45)
+    pan = FakeAdapter(); service(config, pan).apply(schedule(), at(1786734900000), move=True, no_wait=True)
+    assert pan.moves[0][1:] == (.2, .3)
+
 def test_transient_read_failure_retries_but_permanent_failure_is_clear(config):
     desired = target(config); clock = FakeClock(); adapter = FakeAdapter(polls=[Position(desired, .2, .3)], failures=[True, False])
     result = service(config, adapter, clock).apply(schedule(), at(1786734900000), move=True)

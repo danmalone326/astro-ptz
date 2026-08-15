@@ -114,8 +114,15 @@ Segments use half-open intervals: `start <= now < end`. Captures keep their fixe
 # Explicit one-shot movement using actual current time.
 .venv/bin/astro-ptz --config config/astro_ptz.py schedule apply-current --move --json
 
+# Explicit planned pan, tilt, and zoom movement.
+.venv/bin/astro-ptz --config config/astro_ptz.py schedule apply-current --move --axes all --json
+
 # Send the same single move but return immediately, without final verification.
 .venv/bin/astro-ptz --config config/astro_ptz.py schedule apply-current --move --no-wait --json
 ```
 
 The command uses optional normalized ONVIF MoveStatus (`moving`, `idle`, `unknown`, or `unsupported`) as a signal, but a measured in-tolerance position is sufficient because cameras vary in their status support. `--no-wait` performs no post-move position read and reports `within_tolerance: null`. The command uses circular pan error rather than naive numeric subtraction at the `-1/+1` seam. Pan error in degrees is an approximation derived from calibration slope. During a pan-only move, the camera's currently reported tilt and zoom are reused; no tilt/zoom defaults are invented. If tilt is unavailable, movement is refused. `--move` with `--at` additionally requires `--allow-historical-time`. There is no daemon, cron movement, correction loop, or autonomous schedule execution.
+
+## Target framing
+
+`PTZ_FRAMING` configures independent `tilt` and `zoom` policy for `sunrise`, `sunset`, and `moonrise`. Pan remains calibrated from astronomical azimuth. Schedule resolution and current planning are camera-independent: captures hold their framing and transitions linearly interpolate tilt/zoom while pan follows its circular path. Planned framing is displayed but is not yet sent by `apply-current --move`, which intentionally preserves the camera's current tilt/zoom.

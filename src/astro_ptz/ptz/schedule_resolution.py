@@ -4,6 +4,7 @@ from typing import Any
 from .calibration import CalibrationService
 from .fitting import FitError, resolve
 from .models import ResolvedPtzTarget
+from .framing import FramingPolicy
 
 class ScheduleResolutionError(ValueError): pass
 
@@ -11,7 +12,9 @@ def _equivalent(left: float, right: float, period: float) -> bool:
     return abs(((left - right + period / 2) % period) - period / 2) < 1e-9
 
 class SchedulePtzResolver:
-    def __init__(self, calibration: CalibrationService) -> None: self.calibration = calibration
+    def __init__(self, calibration: CalibrationService, framing: dict[str, Any] | None = None) -> None:
+        self.calibration = calibration
+        self.framing = FramingPolicy(framing or {"sunrise": {"tilt": 0, "zoom": 0}, "sunset": {"tilt": 0, "zoom": 0}, "moonrise": {"tilt": 0, "zoom": 0}})
     def resolve(self, schedule: dict[str, Any], segment_id: str | None = None) -> dict[str, Any]:
         segments = schedule.get("segments")
         if not isinstance(segments, list) or not segments: raise ScheduleResolutionError("Stored schedule has no segments")
@@ -36,7 +39,8 @@ class SchedulePtzResolver:
         azimuth = float(azimuth); key = (kind, azimuth)
         if key not in cache:
             result = resolve(model, azimuth)
-            cache[key] = ResolvedPtzTarget(kind, azimuth, result["resolved_pan"], result["raw_resolved_pan"], result["pan_wrapped"], int(model["version"]), model.get("fit_at"))
+            framing = self.framing.get(kind)
+            cache[key] = ResolvedPtzTarget(kind, azimuth, result["resolved_pan"], result["raw_resolved_pan"], result["pan_wrapped"], int(model["version"]), model.get("fit_at"), framing.tilt, framing.zoom)
         return cache[key]
     def _validate(self, segments: list[dict[str, Any]], period: float) -> list[str]:
         errors: list[str] = []
@@ -44,5 +48,6 @@ class SchedulePtzResolver:
         for index, segment in enumerate(segments):
             start, end = segment["start_ptz_target"], segment["end_ptz_target"]
             if segment["type"] == "capture" and segment["start_astronomical_position"] == segment["end_astronomical_position"] and not _equivalent(start["pan"], end["pan"], period): errors.append(f"capture {segment['id']} has discontinuous PTZ targets")
+            if segment["type"] == "capture" and (start["tilt"], start["zoom"]) != (end["tilt"], end["zoom"]): errors.append(f"capture {segment['id']} has discontinuous framing")
             if index and not _equivalent(segments[index - 1]["end_ptz_target"]["pan"], start["pan"], period): errors.append(f"segments {segments[index - 1]['id']} and {segment['id']} are PTZ-discontinuous")
         return errors

@@ -1452,6 +1452,14 @@ An explicit manual command may bridge the current-state planner to the ONVIF ada
 
 Pan-only movement must preserve currently reported tilt and zoom and refuse to move if required current coordinates are unavailable. Validation and error reporting use the saved circular pan range. A supplied historical evaluation timestamp must require an additional movement override. No correction loop, daemon, cron-driven movement, or autonomous schedule execution is permitted.
 
+## Target-type tilt and zoom framing
+
+Static `PTZ_FRAMING` policy provides finite numeric tilt and zoom values for each required kind: `sunrise`, `sunset`, and `moonrise`. It is separate from calibration: calibration maps azimuth to pan, while framing maps target kind to tilt/zoom. Derived schedule endpoints include all three coordinates without mutating the stored astronomy schedule. Captures hold identical framing at both endpoints; transitions linearly interpolate tilt and zoom, including each moonrise leg independently. Planning remains offline and camera-independent. Explicit one-shot movement remains deliberately pan-only and preserves the camera's current tilt/zoom until a later three-axis movement milestone.
+
+## Explicit manual three-axis movement
+
+`schedule apply-current --move` remains compatibility-safe pan-only movement and is equivalent to `--axes pan`: it commands planned pan with the camera's current tilt and zoom. `--axes all` is the explicit opt-in for one AbsoluteMove containing the already-planned pan, tilt, and zoom. Live movement validates every commanded axis against ONVIF-reported ranges without clamping. Waited verification uses circular pan tolerance plus configured linear tilt and zoom tolerances for all-axis moves; pan-only verification remains pan-only. `--no-wait` still performs one move and no post-move verification. No correction movement or autonomous execution is introduced.
+
 ---
 
 # 38. Future Milestones

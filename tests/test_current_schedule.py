@@ -32,6 +32,14 @@ def test_capture_and_transition_current_targets(config):
     assert transition["desired_ptz_target"]["raw_pan"] == pytest.approx((transition["start_ptz_target"]["raw_pan"] + transition["end_ptz_target"]["raw_pan"]) / 2)
     assert transition["desired_ptz_target"]["pan_wrapped"]
 
+def test_framing_is_fixed_for_capture_and_linear_for_transition(config):
+    calibration = CalibrationService(config); calibration.store.write({"model": model(), "points": []})
+    current = CurrentScheduleService(calibration, {"sunrise": {"tilt": -.9, "zoom": .2}, "sunset": {"tilt": -.7, "zoom": .6}, "moonrise": {"tilt": -.8, "zoom": .5}})
+    capture = current.get_desired_ptz_state(schedule(), at(1786734300000)); transition = current.get_desired_ptz_state(schedule(), at(1786734900000))
+    assert (capture["desired_ptz_target"]["tilt"], capture["desired_ptz_target"]["zoom"]) == (-.9, .2)
+    assert transition["desired_ptz_target"]["tilt"] == pytest.approx(-.8)
+    assert transition["desired_ptz_target"]["zoom"] == pytest.approx(.4)
+
 def test_invalid_schedule_and_naive_time_rejected(config):
     with pytest.raises(CurrentScheduleError): select_active_segment([{ "id":"bad", "start_timestamp":2, "end_timestamp":2}], 2)
     with pytest.raises(CurrentScheduleError): service(config).get_desired_ptz_state(schedule(), datetime(2026, 8, 14, 12))

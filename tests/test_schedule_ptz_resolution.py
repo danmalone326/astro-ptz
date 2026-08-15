@@ -22,6 +22,13 @@ def test_resolves_schedule_endpoints_moonrise_and_continuity(config, days):
     assert moon["start_ptz_target"]["pan"] == moon["end_ptz_target"]["pan"]
     assert all("raw_pan" in segment["start_ptz_target"] for segment in result["segments"])
 
+def test_resolved_targets_use_per_kind_framing_without_camera_access(config, days):
+    resolver, state = prepared(config, days)
+    resolver = SchedulePtzResolver(resolver.calibration, {"sunrise": {"tilt": -.9, "zoom": .2}, "sunset": {"tilt": -.8, "zoom": .3}, "moonrise": {"tilt": -.7, "zoom": .6}})
+    result = resolver.resolve(state); assert result["valid"]
+    moon = next(segment for segment in result["segments"] if "moonrise_capture_start_to_moonrise_capture_end" == segment["purpose"])
+    assert moon["start_ptz_target"]["tilt"] == -.7 and moon["end_ptz_target"]["zoom"] == .6
+
 def test_resolve_segment_and_model_errors(config, days):
     resolver, state = prepared(config, days); segment_id = state["segments"][0]["id"]
     result = resolver.resolve(state, segment_id)

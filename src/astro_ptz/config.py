@@ -1,7 +1,7 @@
 """Loading of the locally administered Python configuration file."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import importlib.util
 from pathlib import Path
 from types import ModuleType
@@ -32,6 +32,9 @@ class Config:
     ptz_move_tolerance_degrees: float = 3.0
     ptz_move_wait_timeout_seconds: float = 15.0
     ptz_move_poll_interval_seconds: float = 0.25
+    ptz_tilt_move_tolerance: float = 0.02
+    ptz_zoom_move_tolerance: float = 0.02
+    ptz_framing: dict[str, dict[str, float]] = field(default_factory=lambda: {"sunrise": {"tilt": 0.0, "zoom": 0.0}, "sunset": {"tilt": 0.0, "zoom": 0.0}, "moonrise": {"tilt": 0.0, "zoom": 0.0}})
 
     @property
     def astronomy_state_path(self) -> Path:
@@ -62,6 +65,8 @@ def load_config(path: Path | str | None = None) -> Config:
         raise ConfigurationError(f"Cannot load configuration: {config_path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if not hasattr(module, "PTZ_FRAMING"):
+        raise ConfigurationError("Configuration requires PTZ_FRAMING; copy the PTZ_FRAMING block from config/astro_ptz.example.py and choose local framing values")
     try:
         state_directory = Path(str(_value(module, "STATE_DIRECTORY"))).expanduser()
         if not state_directory.is_absolute():
@@ -83,6 +88,8 @@ def load_config(path: Path | str | None = None) -> Config:
             ptz_move_tolerance_degrees=float(getattr(module, "PTZ_MOVE_TOLERANCE_DEGREES", 3.0)),
             ptz_move_wait_timeout_seconds=float(getattr(module, "PTZ_MOVE_WAIT_TIMEOUT_SECONDS", 15.0)),
             ptz_move_poll_interval_seconds=float(getattr(module, "PTZ_MOVE_POLL_INTERVAL_SECONDS", 0.25)),
+            ptz_tilt_move_tolerance=float(getattr(module, "PTZ_TILT_MOVE_TOLERANCE", .02)), ptz_zoom_move_tolerance=float(getattr(module, "PTZ_ZOOM_MOVE_TOLERANCE", .02)),
+            ptz_framing=getattr(module, "PTZ_FRAMING"),
         )
     except (TypeError, ValueError) as exc:
         raise ConfigurationError(f"Invalid configuration: {exc}") from exc
@@ -100,4 +107,8 @@ def load_config(path: Path | str | None = None) -> Config:
         raise ConfigurationError("Calibration fit thresholds must be positive")
     if config.ptz_move_wait_timeout_seconds <= 0 or config.ptz_move_poll_interval_seconds <= 0:
         raise ConfigurationError("PTZ move wait timeout and poll interval must be positive")
+    if config.ptz_tilt_move_tolerance <= 0 or config.ptz_zoom_move_tolerance <= 0: raise ConfigurationError("PTZ tilt and zoom move tolerances must be positive")
+    from .ptz.framing import FramingError, FramingPolicy
+    try: FramingPolicy(config.ptz_framing)
+    except FramingError as exc: raise ConfigurationError(str(exc)) from exc
     return config
