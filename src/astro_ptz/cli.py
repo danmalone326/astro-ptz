@@ -1,6 +1,7 @@
 """Manual and cron-friendly command line interface."""
 from __future__ import annotations
 import argparse, json, sys
+from datetime import datetime
 from .astronomy import AstronomyService
 from .config import ConfigurationError, load_config
 from .schedule_service import ScheduleService
@@ -9,6 +10,7 @@ from .ptz.calibration import CalibrationService
 from .ptz.onvif_adapter import OnvifPtzAdapter, PtzError
 from .ptz.fitting import FitError
 from .ptz.schedule_resolution import SchedulePtzResolver, ScheduleResolutionError
+from .ptz.current_schedule import CurrentScheduleService, CurrentScheduleError
 
 def emit(value: object, as_json: bool) -> None:
     if as_json: print(json.dumps(value, indent=2, sort_keys=True))
@@ -28,6 +30,9 @@ def parser() -> argparse.ArgumentParser:
         sub.add_argument("--json", action="store_true")
     schedule_resolve = s.add_parser("resolve-ptz", help="Resolve stored schedule endpoints through calibration; never contacts the camera")
     schedule_resolve.add_argument("--segment-id"); schedule_resolve.add_argument("--json", action="store_true")
+    schedule_current = s.add_parser("current", help="Show the desired planned PTZ target now; never contacts the camera")
+    schedule_current.add_argument("--at", help="ISO-8601 evaluation timestamp with timezone offset")
+    schedule_current.add_argument("--json", action="store_true")
     commands.add_parser("status").add_argument("--json", action="store_true")
     for name in ("info", "profiles", "position", "capabilities", "calibration-show", "calibration-fit"):
         p.add_parser(name).add_argument("--json", action="store_true")
@@ -74,11 +79,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.group == "schedule" and args.action == "resolve-ptz":
             state = schedule.store.read({}); result = SchedulePtzResolver(CalibrationService(config)).resolve(state, args.segment_id)
             emit(result, args.json); return 0 if result["valid"] else 1
+        if args.group == "schedule" and args.action == "current":
+            if args.at:
+                at = datetime.fromisoformat(args.at.replace("Z", "+00:00"))
+                if at.tzinfo is None or at.utcoffset() is None: raise CurrentScheduleError("--at must include a timezone offset")
+            else: at = datetime.now().astimezone()
+            state = schedule.store.read({}); result = CurrentScheduleService(CalibrationService(config)).get_desired_ptz_state(state, at)
+            emit(result, args.json); return 0
         if args.group == "schedule":
             state = schedule.store.read({}); emit(state if args.json else summary(state, "schedule"), args.json); return 0
         astronomy_state = astronomy.initialize(); schedule_state = schedule.store.read({})
         value = {"astronomy": summary(astronomy_state, "astronomy"), "schedule": summary(schedule_state, "schedule")}
         emit(value, args.json); return 0
-    except (ConfigurationError, StateError, PtzError, FitError, ScheduleResolutionError, OSError, ValueError) as exc:
+    except (ConfigurationError, StateError, PtzError, FitError, ScheduleResolutionError, CurrentScheduleError, OSError, ValueError) as exc:
         print(f"astro-ptz: {exc}", file=sys.stderr); return 2
 if __name__ == "__main__": raise SystemExit(main())

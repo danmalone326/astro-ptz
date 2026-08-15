@@ -1432,6 +1432,12 @@ Keep stored schedule segments camera-independent and expressed as astronomical p
 
 Schedule target resolution must not fit calibration, query ONVIF, or move a camera. It validates that every endpoint resolves and that captures, adjacent segments, moonrise splits, and cross-midnight transitions remain continuous, comparing pan values with circular equivalence. Actual movement, interpolation, and schedule execution remain future work.
 
+## Current schedule state and desired target
+
+A pure, read-only planning layer may select the active persisted segment for a timezone-aware evaluation instant using `start_timestamp <= now < end_timestamp`. It must report no active segment before the schedule begins or after it ends. For captures, the desired pan is the fixed resolved target. For transitions, interpolate the resolved endpoint raw-pan values by timestamp progress, then wrap the interpolated value into the persisted circular camera pan range. Do not interpolate wrapped endpoint pan values directly and do not invent an independent shortest-path rule.
+
+This layer may expose a CLI inspection command with an explicit offset-aware evaluation timestamp. It must not persist current state, fit calibration, instantiate ONVIF transport, query the camera, or move it. Actual execution remains future work.
+
 ---
 
 # 38. Future Milestones

@@ -91,3 +91,14 @@ The stored camera schedule remains astronomy-only. Resolve it through the saved 
 ```
 
 Each endpoint retains its astronomical position and adds a project-owned PTZ target with source kind/azimuth, raw and wrapped pan, wrap diagnostic, and calibration model metadata. The resolver validates capture and adjacent-segment continuity using circular pan equivalence. It resolves endpoints only; it does not interpolate, connect to a camera, or execute a schedule.
+
+## Current planned schedule state
+
+Inspect the active persisted schedule segment and its desired endpoint/interpolated PTZ target without contacting the camera:
+
+```bash
+.venv/bin/astro-ptz --config config/astro_ptz.py schedule current --json
+.venv/bin/astro-ptz --config config/astro_ptz.py schedule current --at 2026-08-14T12:00:00-07:00 --json
+```
+
+Segments use half-open intervals: `start <= now < end`. Captures keep their fixed target; transitions interpolate the calibrated endpoint **raw pan** values and then wrap the result into the circular camera pan range. This avoids an incorrect sweep across the `-1/+1` seam. The command is a planning layer only: it does not fit calibration, query ONVIF, or move a camera.
