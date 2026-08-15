@@ -17,8 +17,6 @@ CAMERA_USERNAME = "example-user"
 CAMERA_PASSWORD = "example-password"
 # Optional: select a particular ONVIF media profile token.
 CAMERA_PTZ_PROFILE_TOKEN = None
-# Set true only after confirming the camera's absolute pan coordinate wraps over 360°.
-CAMERA_PAN_IS_CIRCULAR = False
 
 # Calibration observations are visually estimated landmarks, not exact ground truth.
 CALIBRATION_AZIMUTH_UNCERTAINTY_DEGREES = 2.0

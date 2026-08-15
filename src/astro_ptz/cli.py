@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.action == "calibration-fit":
                 caps = OnvifPtzAdapter(config).capabilities()
                 if caps.pan is None: raise PtzError("Camera did not report an absolute pan range")
-                ok, state = calibration.fit(config.calibration_outlier_warning_degrees, config.calibration_max_rms_error_degrees, caps.pan.minimum, caps.pan.maximum, config.camera_pan_is_circular)
+                ok, state = calibration.fit(config.calibration_outlier_warning_degrees, config.calibration_max_rms_error_degrees, caps.pan.minimum, caps.pan.maximum)
                 value = state.get("last_fit", state); emit(value, args.json); return 0 if ok else 1
             if args.action == "calibration-remove":
                 removed = calibration.remove(args.point_id); emit({"removed": removed, "id": args.point_id}, args.json); return 0 if removed else 1

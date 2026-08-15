@@ -26,7 +26,6 @@ class Config:
     camera_username: str | None = None
     camera_password: str | None = None
     camera_ptz_profile_token: str | None = None
-    camera_pan_is_circular: bool = False
     calibration_azimuth_uncertainty_degrees: float = 2.0
     calibration_outlier_warning_degrees: float = 4.0
     calibration_max_rms_error_degrees: float = 8.0
@@ -75,7 +74,6 @@ def load_config(path: Path | str | None = None) -> Config:
             camera_host=getattr(module, "CAMERA_HOST", None), camera_port=int(getattr(module, "CAMERA_PORT", 80)),
             camera_username=getattr(module, "CAMERA_USERNAME", None), camera_password=getattr(module, "CAMERA_PASSWORD", None),
             camera_ptz_profile_token=getattr(module, "CAMERA_PTZ_PROFILE_TOKEN", None),
-            camera_pan_is_circular=bool(getattr(module, "CAMERA_PAN_IS_CIRCULAR", False)),
             calibration_azimuth_uncertainty_degrees=float(getattr(module, "CALIBRATION_AZIMUTH_UNCERTAINTY_DEGREES", 2.0)),
             calibration_outlier_warning_degrees=float(getattr(module, "CALIBRATION_OUTLIER_WARNING_DEGREES", 4.0)),
             calibration_max_rms_error_degrees=float(getattr(module, "CALIBRATION_MAX_RMS_ERROR_DEGREES", 8.0)),

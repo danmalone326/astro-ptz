@@ -1420,11 +1420,11 @@ Do not couple schedule generation directly to ONVIF transport logic.
 
 ## Calibration fitting and azimuth resolution
 
-Calibration observations are approximate visual landmark measurements. Preserve raw points, then fit a single least-squares linear model from circular astronomical azimuth to ONVIF pan. The fitting process must algorithmically evaluate azimuth unwrap branches so points on opposite sides of north, such as 353° and 8°, can remain continuous.
+Calibration observations are approximate visual landmark measurements. Preserve raw points, normalize physical azimuth to 0–360°, then fit a single least-squares linear model to an algorithmically unwrapped circular ONVIF pan branch. This keeps the runtime azimuth representation ordinary and moves circular handling to the camera coordinate where it belongs.
 
-Persist the accepted model with its slope, intercept, unwrap reference, residual statistics, timestamp, status, and warning summary in the separate calibration state file. Keep raw points intact. Warn about residual outliers; a fit exceeding the configured RMS acceptance threshold must not replace a previously valid model.
+Persist the accepted model with its slope, intercept, pan range/period, pan-unwrapping method, residual statistics, timestamp, status, and warning summary in the separate calibration state file. Keep raw points intact. Warn about residual outliers; a fit exceeding the configured RMS acceptance threshold must not replace a previously valid model.
 
-Provide explicit fitting and read-only azimuth-resolution commands. Resolution normalizes physical azimuth to the 0–360° circle, selects the matching saved unwrap branch, calculates pan, and validates it against the reported camera pan range. It must never move the camera. Schedule execution remains a later milestone.
+Provide explicit fitting and read-only azimuth-resolution commands. Resolution normalizes physical azimuth to the 0–360° circle, calculates raw pan, then wraps it into the saved reported camera pan range. It must never move the camera. Schedule execution remains a later milestone.
 
 ---
 

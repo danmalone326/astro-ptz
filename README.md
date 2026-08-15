@@ -71,7 +71,7 @@ Calibration points are stored separately in `ptz_calibration.json`. After manual
 
 Points retain an ID, local-offset timestamp, observed azimuth, reported pan/tilt/zoom, note, and collection method. No interpolation or automated camera movement is performed.
 
-Calibration observations are approximate visual landmark estimates. Fit the retained raw points with a single least-squares linear model; the fitter evaluates circular unwrap branches, so points on both sides of north (for example 353° and 8°) are considered continuously rather than as distant values.
+Calibration observations are approximate visual landmark estimates. Fit the retained raw points with a single least-squares linear model against ordinary normalized azimuth (0–360°). The fitter unwraps the circular ONVIF pan observations instead, so points on opposite sides of the pan range remain continuous without an azimuth branch seam.
 
 ```bash
 .venv/bin/astro-ptz ptz calibration-fit --json
@@ -79,4 +79,4 @@ Calibration observations are approximate visual landmark estimates. Fit the reta
 .venv/bin/astro-ptz ptz resolve-azimuth 291.9 --json
 ```
 
-The model is saved in `ptz_calibration.json` alongside the raw points. It includes slope, intercept, unwrap start, the camera-reported pan range captured at fit time, residual statistics, and warnings. Fitting therefore requires the camera to report its absolute pan range. For a confirmed 360° pan camera whose numeric pan coordinate wraps, set `CAMERA_PAN_IS_CIRCULAR = True`; resolved pan values then wrap within the stored range instead of being rejected. Points exceeding the default 4° residual warning remain included; a fit whose RMS exceeds the default 8° acceptance limit does not replace the previous valid model. `resolve-azimuth` uses the saved range and never contacts or moves the camera.
+The model is saved in `ptz_calibration.json` alongside the raw points. It includes slope, intercept, the camera-reported circular pan range and period, pan-unwrapping method, residual statistics, and warnings. Fitting therefore requires the camera to report its absolute pan range. Runtime resolution always wraps the raw linear pan prediction into that saved circular range. Points exceeding the default 4° residual warning remain included; a fit whose RMS exceeds the default 8° acceptance limit does not replace the previous valid model. `resolve-azimuth` uses the saved range and never contacts or moves the camera.
