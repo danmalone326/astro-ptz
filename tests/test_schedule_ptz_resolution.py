@@ -1,6 +1,7 @@
 from astro_ptz.ptz.calibration import CalibrationService
 from astro_ptz.ptz.fitting import fit
 from astro_ptz.ptz.schedule_resolution import SchedulePtzResolver, ScheduleResolutionError
+from astro_ptz.ptz.circular_pan import shortest_circular_delta
 from astro_ptz.schedule_service import ScheduleService
 
 REAL = [(8, .801972210), (53, -.946416676), (105, -.658972204), (204, -.107722223), (320, .560361087), (353, .760999978)]
@@ -36,3 +37,13 @@ def test_malformed_position_is_not_silently_skipped(config, days):
     resolver, state = prepared(config, days); state["segments"][0]["start_position"] = {"kind": "sunrise"}
     result = resolver.resolve(state)
     assert not result["valid"] and result["errors"]
+
+def test_moonrise_and_cross_midnight_transition_legs_choose_independent_shortest_paths(config, days):
+    resolver, state = prepared(config, days); result = resolver.resolve(state)
+    transitions = [segment for segment in result["segments"] if segment["type"] == "transition"]
+    moon_legs = [segment for segment in transitions if "moonrise" in segment["purpose"]]
+    overnight = next(segment for segment in transitions if "evening_blue_end_to_morning_blue_begin" == segment["purpose"])
+    for segment in moon_legs + [overnight]:
+        delta = shortest_circular_delta(segment["start_ptz_target"]["pan"], segment["end_ptz_target"]["pan"], -1, 1)
+        assert abs(delta) <= 1
+    assert len(moon_legs) == 2

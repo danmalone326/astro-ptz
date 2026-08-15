@@ -1438,6 +1438,12 @@ A pure, read-only planning layer may select the active persisted segment for a t
 
 This layer may expose a CLI inspection command with an explicit offset-aware evaluation timestamp. It must not persist current state, fit calibration, instantiate ONVIF transport, query the camera, or move it. Actual execution remains future work.
 
+## Shortest circular transition paths
+
+Calibration resolves astronomical endpoints to circular pan coordinates, but its raw fitting branch must not determine travel direction. For every transition, derive the shortest signed circular delta between wrapped endpoint pans using the saved pan range/period, interpolate that delta by progress, then wrap the result. The delta magnitude must not exceed half a period. At an exact half-period tie, preserve the direct signed endpoint difference for deterministic behavior.
+
+Seam crossings are normal. Each moonrise transition leg and each cross-midnight transition independently chooses its shortest circular path; date, astronomy event kind, and raw calibration branch must not influence direction. Capture segments remain fixed. This remains read-only planning with no camera transport or execution.
+
 ---
 
 # 38. Future Milestones

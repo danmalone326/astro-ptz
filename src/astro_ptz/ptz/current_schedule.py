@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 from .calibration import CalibrationService
-from .fitting import circular_wrap
+from .circular_pan import interpolate_circular_pan
 from .schedule_resolution import SchedulePtzResolver, ScheduleResolutionError
 
 class CurrentScheduleError(ValueError): pass
@@ -47,9 +47,9 @@ class CurrentScheduleService:
             if abs(float(start_target["pan"]) - float(end_target["pan"])) > 1e-9: raise CurrentScheduleError("Capture segment has inconsistent PTZ targets")
             desired = {**start_target, "source_kind": "capture", "raw_pan": start_target["raw_pan"], "pan": start_target["pan"], "pan_wrapped": start_target["pan_wrapped"]}
         elif active.get("type") == "transition":
-            raw_pan = float(start_target["raw_pan"]) + progress * (float(end_target["raw_pan"]) - float(start_target["raw_pan"]))
-            pan = circular_wrap(raw_pan, minimum, maximum)
-            desired = {"source_kind": "interpolated_transition", "source_azimuth_degrees": None, "raw_pan": raw_pan, "pan": pan, "pan_wrapped": pan != raw_pan, "tilt": None, "zoom": None, "calibration_model_version": model.get("version"), "calibration_fit_at": model.get("fit_at")}
+            path = interpolate_circular_pan(float(start_target["pan"]), float(end_target["pan"]), progress, minimum, maximum)
+            desired = {"source_kind": "interpolated_transition", "source_azimuth_degrees": None, "raw_pan": path["raw_pan"], "pan": path["pan"], "pan_wrapped": path["pan_wrapped"], "tilt": None, "zoom": None, "calibration_model_version": model.get("version"), "calibration_fit_at": model.get("fit_at")}
         else: raise CurrentScheduleError(f"Active segment has unsupported type: {active.get('type')}")
         result.update({"segment_id": active.get("id"), "segment_type": active.get("type"), "purpose": active.get("purpose"), "segment_start_time": active.get("start_time"), "segment_end_time": active.get("end_time"), "duration_seconds": duration / 1000, "elapsed_seconds": (now_ms - start_ms) / 1000, "remaining_seconds": (end_ms - now_ms) / 1000, "progress_fraction": progress, "progress_percent": progress * 100, "start_astronomical_position": active.get("start_position"), "end_astronomical_position": active.get("end_position"), "start_ptz_target": start_target, "end_ptz_target": end_target, "desired_ptz_target": desired, "calibration_model": full["calibration_model"]})
+        if active.get("type") == "transition": result["transition_path"] = {"start_pan": start_target["pan"], "end_pan": end_target["pan"], "signed_delta": path["signed_delta"], "pan_period": path["pan_period"], "crosses_seam": path["crosses_seam"]}
         return result

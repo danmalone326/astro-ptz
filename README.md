@@ -101,4 +101,4 @@ Inspect the active persisted schedule segment and its desired endpoint/interpola
 .venv/bin/astro-ptz --config config/astro_ptz.py schedule current --at 2026-08-14T12:00:00-07:00 --json
 ```
 
-Segments use half-open intervals: `start <= now < end`. Captures keep their fixed target; transitions interpolate the calibrated endpoint **raw pan** values and then wrap the result into the circular camera pan range. This avoids an incorrect sweep across the `-1/+1` seam. The command is a planning layer only: it does not fit calibration, query ONVIF, or move a camera.
+Segments use half-open intervals: `start <= now < end`. Captures keep their fixed target. Transitions use the shortest signed circular displacement between their resolved wrapped endpoint pans, then wrap the intermediate result into the camera range. This handles the `-1/+1` seam without imposing a calibration-fit raw-pan branch or extra rotation. Moonrise legs and overnight transitions each choose their own shortest path. The command is a planning layer only: it does not fit calibration, query ONVIF, or move a camera.
