@@ -24,7 +24,7 @@ class Executor:
     def resume(self) -> dict[str, Any]:
         self.config.executor_pause_path.unlink(missing_ok=True); return self.status()
     def status(self) -> dict[str, Any]:
-        value = self.store.read({}); paused = self.config.executor_pause_path.exists()
+        value = self.store.read({}); value.pop("configured_move_interval_seconds", None); value.pop("configured_astronomy_refresh_interval_seconds", None); paused = self.config.executor_pause_path.exists()
         value.update({"paused": paused, "configured_move_interval_minutes": self.config.ptz_move_interval_minutes, "configured_astronomy_refresh_interval_minutes": self.config.astronomy_refresh_interval_minutes})
         try: stale = not paused and (datetime.now().astimezone() - datetime.fromisoformat(value["last_run"].replace("Z", "+00:00"))).total_seconds() > EXECUTOR_HEARTBEAT_STALE_SECONDS
         except (KeyError, TypeError, ValueError): stale = not paused
@@ -34,14 +34,17 @@ class Executor:
         with (self.config.state_directory / "executor.run.lock").open("a+") as lock:
             try: fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError: return {"already_running": True, "paused": self.config.executor_pause_path.exists()}
-            prior = self.store.read({}); result: dict[str, Any] = {**prior, "last_run": now(), "paused": self.config.executor_pause_path.exists(), "configured_move_interval_minutes": self.config.ptz_move_interval_minutes, "configured_astronomy_refresh_interval_minutes": self.config.astronomy_refresh_interval_minutes}
+            prior = self.store.read({}); prior.pop("configured_move_interval_seconds", None); prior.pop("configured_astronomy_refresh_interval_seconds", None)
+            result: dict[str, Any] = {**prior, "last_run": now(), "paused": self.config.executor_pause_path.exists(), "configured_move_interval_minutes": self.config.ptz_move_interval_minutes, "configured_astronomy_refresh_interval_minutes": self.config.astronomy_refresh_interval_minutes}
+            result["movement_due"] = self.move_due(prior); result["move_result"] = "paused" if result["paused"] else "not_due"
             astronomy, schedule = self.astronomy_factory(self.config), self.schedule_factory(self.config)
-            if not result["paused"] and self.move_due(prior):
+            if not result["paused"] and result["movement_due"]:
                 try:
                     state = schedule.store.read({}); move = self.move(state) if self.move else ApplyCurrentService(self.config, CalibrationService(self.config), OnvifPtzAdapter(self.config)).apply(state, datetime.now().astimezone(), True, False, "all")
                     result.update({"last_move_cycle": now(), "last_move_result": move})
-                    if move.get("moved"): result.update({"last_move_attempt": now(), "last_move_success": bool(move.get("within_tolerance", False))})
-                except Exception as exc: result.update({"last_move_cycle": now(), "last_move_attempt": now(), "last_move_success": False, "last_error": f"move: {type(exc).__name__}"})
+                    if move.get("moved"): result.update({"last_move_attempt": now(), "last_move_success": bool(move.get("within_tolerance", False)), "move_result": "success" if move.get("within_tolerance") else "failed", "current_move": move})
+                    else: result.update({"move_result": "no_active_segment", "current_move": move})
+                except Exception as exc: result.update({"last_move_cycle": now(), "last_move_attempt": now(), "last_move_success": False, "last_error": f"move: {type(exc).__name__}", "move_result": "failed"})
             ast = astronomy.initialize(); due = self.refresh_due(ast)
             if due:
                 ok, refresh = astronomy.refresh(); result.update({"last_refresh_attempt": now(), "last_refresh_success": ok, "last_refresh_result": refresh.get("last_error")})

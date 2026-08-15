@@ -89,3 +89,11 @@ def test_astronomy_minutes_tolerance_malformed_and_heartbeat_stale(config):
     assert service.refresh_due({**base, "last_refresh": (now - timedelta(seconds=interval - 5)).isoformat()})
     assert service.refresh_due({**base, "last_refresh": "bad"}) and service.refresh_due({**base, "missing_dates": ["x"]})
     large = config.__class__(**{**config.__dict__, "ptz_move_interval_minutes": 999}); health, _ = subject(large); health.store.write({"last_run": now.isoformat()}); assert not health.status()["stale"]
+
+def test_second_heartbeat_reports_current_not_due_not_historical_move(config):
+    fresh = {"days": {"x": {}}, "stale": False, "missing_dates": [], "last_refresh": datetime.now().astimezone().isoformat()}
+    service, events = subject(config, fresh); first = service.run(); cycle, attempt = first["last_move_cycle"], first["last_move_attempt"]
+    second = service.run(); assert second["move_result"] == "not_due" and not second["movement_due"]
+    assert second["last_move_cycle"] == cycle and second["last_move_attempt"] == attempt and events.count("move") == 1
+    service.store.write({"configured_move_interval_seconds": 30, "configured_astronomy_refresh_interval_seconds": 21600})
+    assert "seconds" not in str(service.status())

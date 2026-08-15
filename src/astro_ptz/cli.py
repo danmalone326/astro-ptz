@@ -28,8 +28,8 @@ def executor_text(action: str, value: dict) -> str:
     if action == "run":
         if value.get("already_running"): return "executor run: already_running"
         lines = ["executor run: ok", f"paused: {value.get('paused', False)}"]
-        move = value.get("last_move_result")
-        if value.get("paused"): lines += ["move: skipped", "reason: paused"]
+        move = value.get("current_move")
+        if value.get("move_result") in ("paused", "not_due", "no_active_segment"): lines += ["move: skipped", f"reason: {value['move_result']}"]
         elif isinstance(move, dict):
             lines.append("move: success" if value.get("last_move_success") else "move: failed")
             target = move.get("requested_target", {})
@@ -37,7 +37,7 @@ def executor_text(action: str, value: dict) -> str:
                 if key in target: lines.append(f"desired_{key}: {target[key]}")
             for key in ("final_pan", "within_tolerance"):
                 if key in move: lines.append(f"{key}: {move[key]}")
-        else: lines += ["move: skipped", "reason: no_active_segment"]
+        else: lines += ["move: skipped", "reason: not_due"]
         lines.append("astronomy_refresh: " + ("success" if value.get("last_refresh_success") else "skipped"))
         lines.append("schedule_build: " + ("success" if value.get("last_schedule_build_result") else "skipped"))
         return "\n".join(lines)
