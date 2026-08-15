@@ -3,6 +3,7 @@ import pytest
 from astro_ptz.ptz.calibration import CalibrationService
 from astro_ptz.ptz.current_schedule import CurrentScheduleError, CurrentScheduleService, select_active_segment
 from astro_ptz.ptz.fitting import fit
+from astro_ptz.ptz.astro_targeting import AstroTargetAzimuthPreference
 
 REAL = [(8, .801972210), (53, -.946416676), (105, -.658972204), (204, -.107722223), (320, .560361087), (353, .760999978)]
 def model(): return fit([{"id": str(i), "azimuth_degrees": a, "pan": p} for i, (a, p) in enumerate(REAL)], 4, 8)["model"]
@@ -39,6 +40,14 @@ def test_framing_is_fixed_for_capture_and_linear_for_transition(config):
     assert (capture["desired_ptz_target"]["tilt"], capture["desired_ptz_target"]["zoom"]) == (-.9, .2)
     assert transition["desired_ptz_target"]["tilt"] == pytest.approx(-.8)
     assert transition["desired_ptz_target"]["zoom"] == pytest.approx(.4)
+
+def test_current_planner_inherits_configured_astro_targeting_preference(config):
+    calibration = CalibrationService(config); calibration.store.write({"model": model(), "points": []})
+    data = schedule(); data["segments"][1]["end_position"]["azimuth"] = 287.52
+    current = CurrentScheduleService(calibration, preference=AstroTargetAzimuthPreference(0, 215))
+    result = current.get_desired_ptz_state(data, at(1786734900000))
+    end = result["end_ptz_target"]
+    assert end["source_azimuth_degrees"] == 287.52 and end["target_azimuth_degrees"] == 215 and end["azimuth_preference_applied"]
 
 def test_invalid_schedule_and_naive_time_rejected(config):
     with pytest.raises(CurrentScheduleError): select_active_segment([{ "id":"bad", "start_timestamp":2, "end_timestamp":2}], 2)

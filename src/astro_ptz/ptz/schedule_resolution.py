@@ -5,6 +5,7 @@ from .calibration import CalibrationService
 from .fitting import FitError, resolve
 from .models import ResolvedPtzTarget
 from .framing import FramingPolicy
+from .astro_targeting import AstroTargetAzimuthPreference
 
 class ScheduleResolutionError(ValueError): pass
 
@@ -12,9 +13,10 @@ def _equivalent(left: float, right: float, period: float) -> bool:
     return abs(((left - right + period / 2) % period) - period / 2) < 1e-9
 
 class SchedulePtzResolver:
-    def __init__(self, calibration: CalibrationService, framing: dict[str, Any] | None = None) -> None:
+    def __init__(self, calibration: CalibrationService, framing: dict[str, Any] | None = None, preference: AstroTargetAzimuthPreference | None = None) -> None:
         self.calibration = calibration
         self.framing = FramingPolicy(framing or {"sunrise": {"tilt": 0, "zoom": 0}, "sunset": {"tilt": 0, "zoom": 0}, "moonrise": {"tilt": 0, "zoom": 0}})
+        self.preference = preference or AstroTargetAzimuthPreference(0, 359.999999)
     def resolve(self, schedule: dict[str, Any], segment_id: str | None = None) -> dict[str, Any]:
         segments = schedule.get("segments")
         if not isinstance(segments, list) or not segments: raise ScheduleResolutionError("Stored schedule has no segments")
@@ -38,9 +40,9 @@ class SchedulePtzResolver:
         if not isinstance(kind, str) or isinstance(azimuth, bool): raise ScheduleResolutionError("position lacks kind or numeric azimuth")
         azimuth = float(azimuth); key = (kind, azimuth)
         if key not in cache:
-            result = resolve(model, azimuth)
+            target, applied = self.preference.apply(azimuth); result = resolve(model, target)
             framing = self.framing.get(kind)
-            cache[key] = ResolvedPtzTarget(kind, azimuth, result["resolved_pan"], result["raw_resolved_pan"], result["pan_wrapped"], int(model["version"]), model.get("fit_at"), framing.tilt, framing.zoom)
+            cache[key] = ResolvedPtzTarget(kind, azimuth, result["resolved_pan"], result["raw_resolved_pan"], result["pan_wrapped"], int(model["version"]), model.get("fit_at"), framing.tilt, framing.zoom, target, applied)
         return cache[key]
     def _validate(self, segments: list[dict[str, Any]], period: float) -> list[str]:
         errors: list[str] = []

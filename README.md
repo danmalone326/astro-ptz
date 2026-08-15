@@ -127,6 +127,10 @@ The command uses optional normalized ONVIF MoveStatus (`moving`, `idle`, `unknow
 
 `PTZ_FRAMING` configures independent `tilt` and `zoom` policy for `sunrise`, `sunset`, and `moonrise`. Pan remains calibrated from astronomical azimuth. Schedule resolution and current planning are camera-independent: captures hold their framing and transitions linearly interpolate tilt/zoom while pan follows its circular path. Planned framing is displayed but is not yet sent by `apply-current --move`, which intentionally preserves the camera's current tilt/zoom.
 
+## Automatic astronomical targeting preference
+
+`ASTRO_TARGET_AZIMUTH_MIN_DEGREES` and `ASTRO_TARGET_AZIMUTH_MAX_DEGREES` define an inclusive, linear (not circular) preference window for automatic astronomical targets. The flow is `true astronomical azimuth → preference → target azimuth → calibration → pan`. It does not alter cached astronomy, stored astronomical schedule positions, calibration, ONVIF capability limits, or manual PTZ movement. For example, with `0..215`, a sunset source azimuth of `287.52` resolves to target azimuth `215.0` with `azimuth_preference_applied: true`. Source and target azimuths remain visible in resolved JSON.
+
 ## Executor and systemd
 
 `executor run` is a short-lived command for a one-minute systemd heartbeat, not a daemon. `PTZ_MOVE_INTERVAL_MINUTES` (default 1) controls actual movement cadence and `ASTRONOMY_REFRESH_INTERVAL_MINUTES` (default 360) controls refresh cadence; changing either needs no systemd reload. `executor pause` creates the persistent `state/paused` marker; `executor resume` removes it. Pause blocks only executor movement, not maintenance or manual commands. The shipped service uses the explicit `astro-ptz` account; either use that account for pause/resume (`sudo -u astro-ptz ...`) or grant an operator group write access to the state directory.

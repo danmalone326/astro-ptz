@@ -13,6 +13,7 @@ from .ptz.schedule_resolution import SchedulePtzResolver, ScheduleResolutionErro
 from .ptz.current_schedule import CurrentScheduleService, CurrentScheduleError
 from .ptz.apply_current import ApplyCurrentService, ApplyCurrentError
 from .executor import Executor
+from .ptz.astro_targeting import AstroTargetAzimuthPreference
 
 def emit(value: object, as_json: bool) -> None:
     if as_json: print(json.dumps(value, indent=2, sort_keys=True))
@@ -116,14 +117,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.group == "schedule" and args.action == "build":
             ok, state = schedule.build(); emit(summary(state, "schedule") if not args.json else state, args.json); return 0 if ok else 1
         if args.group == "schedule" and args.action == "resolve-ptz":
-            state = schedule.store.read({}); result = SchedulePtzResolver(CalibrationService(config), config.ptz_framing).resolve(state, args.segment_id)
+            state = schedule.store.read({}); result = SchedulePtzResolver(CalibrationService(config), config.ptz_framing, AstroTargetAzimuthPreference(config.astro_target_azimuth_min_degrees, config.astro_target_azimuth_max_degrees)).resolve(state, args.segment_id)
             emit(result, args.json); return 0 if result["valid"] else 1
         if args.group == "schedule" and args.action == "current":
             if args.at:
                 at = datetime.fromisoformat(args.at.replace("Z", "+00:00"))
                 if at.tzinfo is None or at.utcoffset() is None: raise CurrentScheduleError("--at must include a timezone offset")
             else: at = datetime.now().astimezone()
-            state = schedule.store.read({}); result = CurrentScheduleService(CalibrationService(config), config.ptz_framing).get_desired_ptz_state(state, at)
+            state = schedule.store.read({}); preference = AstroTargetAzimuthPreference(config.astro_target_azimuth_min_degrees, config.astro_target_azimuth_max_degrees); result = CurrentScheduleService(CalibrationService(config), config.ptz_framing, preference).get_desired_ptz_state(state, at)
             emit(result, args.json); return 0
         if args.group == "schedule" and args.action == "apply-current":
             if args.move and args.at and not args.allow_historical_time: raise ApplyCurrentError("--move with --at requires --allow-historical-time")

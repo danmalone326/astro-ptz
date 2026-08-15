@@ -5,6 +5,7 @@ from typing import Any
 from .calibration import CalibrationService
 from .circular_pan import interpolate_circular_pan
 from .schedule_resolution import SchedulePtzResolver, ScheduleResolutionError
+from .astro_targeting import AstroTargetAzimuthPreference
 
 class CurrentScheduleError(ValueError): pass
 
@@ -28,12 +29,12 @@ def select_active_segment(segments: list[dict[str, Any]], now_ms: int) -> tuple[
     return None, {"schedule_ended": last.get("end_time")}
 
 class CurrentScheduleService:
-    def __init__(self, calibration: CalibrationService, framing: dict[str, Any] | None = None) -> None: self.calibration, self.framing = calibration, framing
+    def __init__(self, calibration: CalibrationService, framing: dict[str, Any] | None = None, preference: AstroTargetAzimuthPreference | None = None) -> None: self.calibration, self.framing, self.preference = calibration, framing, preference
     def get_desired_ptz_state(self, schedule: dict[str, Any], at: datetime) -> dict[str, Any]:
         now_ms = epoch_milliseconds(at); active, interval = select_active_segment(schedule.get("segments"), now_ms)
         result: dict[str, Any] = {"evaluation_time": at.isoformat(timespec="seconds"), "evaluation_timestamp": now_ms, "active": active is not None}
         if active is None: result.update(interval); return result
-        full = SchedulePtzResolver(self.calibration, self.framing).resolve(schedule)
+        full = SchedulePtzResolver(self.calibration, self.framing, self.preference).resolve(schedule)
         if not full["valid"]: raise CurrentScheduleError("Schedule PTZ resolution failed: " + "; ".join(full["errors"]))
         target_segment = next((segment for segment in full["segments"] if segment["id"] == active.get("id")), None)
         if target_segment is None: raise CurrentScheduleError("Active segment was not resolved")

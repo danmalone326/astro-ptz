@@ -36,6 +36,8 @@ class Config:
     ptz_zoom_move_tolerance: float = 0.02
     ptz_move_interval_minutes: float = 1.0
     astronomy_refresh_interval_minutes: float = 360.0
+    astro_target_azimuth_min_degrees: float = 0.0
+    astro_target_azimuth_max_degrees: float = 215.0
     ptz_framing: dict[str, dict[str, float]] = field(default_factory=lambda: {"sunrise": {"tilt": 0.0, "zoom": 0.0}, "sunset": {"tilt": 0.0, "zoom": 0.0}, "moonrise": {"tilt": 0.0, "zoom": 0.0}})
 
     @property
@@ -96,6 +98,7 @@ def load_config(path: Path | str | None = None) -> Config:
             ptz_move_poll_interval_seconds=float(getattr(module, "PTZ_MOVE_POLL_INTERVAL_SECONDS", 0.25)),
             ptz_tilt_move_tolerance=float(getattr(module, "PTZ_TILT_MOVE_TOLERANCE", .02)), ptz_zoom_move_tolerance=float(getattr(module, "PTZ_ZOOM_MOVE_TOLERANCE", .02)),
             ptz_move_interval_minutes=float(getattr(module, "PTZ_MOVE_INTERVAL_MINUTES", 1)), astronomy_refresh_interval_minutes=float(getattr(module, "ASTRONOMY_REFRESH_INTERVAL_MINUTES", 360)),
+            astro_target_azimuth_min_degrees=float(getattr(module, "ASTRO_TARGET_AZIMUTH_MIN_DEGREES", 0)), astro_target_azimuth_max_degrees=float(getattr(module, "ASTRO_TARGET_AZIMUTH_MAX_DEGREES", 215)),
             ptz_framing=getattr(module, "PTZ_FRAMING"),
         )
     except (TypeError, ValueError) as exc:
@@ -115,6 +118,9 @@ def load_config(path: Path | str | None = None) -> Config:
     if config.ptz_move_wait_timeout_seconds <= 0 or config.ptz_move_poll_interval_seconds <= 0:
         raise ConfigurationError("PTZ move wait timeout and poll interval must be positive")
     if config.ptz_tilt_move_tolerance <= 0 or config.ptz_zoom_move_tolerance <= 0: raise ConfigurationError("PTZ tilt and zoom move tolerances must be positive")
+    from .ptz.astro_targeting import AstroTargetAzimuthPreference
+    try: AstroTargetAzimuthPreference(config.astro_target_azimuth_min_degrees, config.astro_target_azimuth_max_degrees)
+    except ValueError as exc: raise ConfigurationError(str(exc)) from exc
     from .ptz.framing import FramingError, FramingPolicy
     try: FramingPolicy(config.ptz_framing)
     except FramingError as exc: raise ConfigurationError(str(exc)) from exc

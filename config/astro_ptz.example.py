@@ -32,6 +32,9 @@ PTZ_TILT_MOVE_TOLERANCE = 0.02
 PTZ_ZOOM_MOVE_TOLERANCE = 0.02
 PTZ_MOVE_INTERVAL_MINUTES = 1
 ASTRONOMY_REFRESH_INTERVAL_MINUTES = 360
+# Automatic astronomy targeting preference, not a physical camera limit.
+ASTRO_TARGET_AZIMUTH_MIN_DEGREES = 0.0
+ASTRO_TARGET_AZIMUTH_MAX_DEGREES = 215.0
 
 # Per-target framing policy; choose values visually for your camera and site.
 PTZ_FRAMING = {

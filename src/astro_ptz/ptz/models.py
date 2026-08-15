@@ -33,4 +33,5 @@ class ResolvedPtzTarget:
     source_kind: str; source_azimuth_degrees: float; pan: float
     raw_pan: float; pan_wrapped: bool; calibration_model_version: int; calibration_fit_at: str | None
     tilt: float | None = None; zoom: float | None = None
+    target_azimuth_degrees: float | None = None; azimuth_preference_applied: bool = False
     def as_dict(self) -> dict[str, Any]: return asdict(self)

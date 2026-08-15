@@ -8,6 +8,7 @@ from .circular_pan import shortest_circular_delta
 from .current_schedule import CurrentScheduleService
 from .models import Position
 from .move_wait import wait_for_completion
+from .astro_targeting import AstroTargetAzimuthPreference
 
 class ApplyCurrentError(ValueError): pass
 class PtzAdapter(Protocol):
@@ -20,7 +21,8 @@ class ApplyCurrentService:
         self.config, self.calibration, self.adapter = config, calibration, adapter
         self.clock, self.sleeper = clock, sleeper
     def apply(self, schedule: dict[str, Any], at: datetime, move: bool = False, no_wait: bool = False, axes: str = "pan") -> dict[str, Any]:
-        plan = CurrentScheduleService(self.calibration, self.config.ptz_framing).get_desired_ptz_state(schedule, at)
+        preference = AstroTargetAzimuthPreference(self.config.astro_target_azimuth_min_degrees, self.config.astro_target_azimuth_max_degrees)
+        plan = CurrentScheduleService(self.calibration, self.config.ptz_framing, preference).get_desired_ptz_state(schedule, at)
         if not plan["active"]:
             if move: raise ApplyCurrentError("No active schedule segment; refusing to move")
             return {"moved": False, "camera_queried": False, "plan": plan}
