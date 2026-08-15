@@ -1444,6 +1444,14 @@ Calibration resolves astronomical endpoints to circular pan coordinates, but its
 
 Seam crossings are normal. Each moonrise transition leg and each cross-midnight transition independently chooses its shortest circular path; date, astronomy event kind, and raw calibration branch must not influence direction. Capture segments remain fixed. This remains read-only planning with no camera transport or execution.
 
+## Explicit one-shot current-pan application
+
+An explicit manual command may bridge the current-state planner to the ONVIF adapter. Its default mode reads actual camera position and reports circular desired-versus-actual pan error without movement. A separate, obvious movement flag issues exactly one absolute pan move, then performs bounded polling and final verification. The default timeout is 15 seconds and the default polling interval is 0.25 seconds; both are configuration values. It may use normalized ONVIF MoveStatus (`moving`, `idle`, `unknown`, or `unsupported`) when supplied, but an in-tolerance measured position is sufficient because MoveStatus is optional and may be unreliable. A timeout reports the last observed position and fails without issuing another movement command.
+
+`--no-wait` is an explicit fast-return movement option. It sends the same one move but performs no post-move polling or final verification, and reports `within_tolerance` as null. It must reuse planner output and the existing ONVIF movement primitive rather than duplicating schedule/calibration logic.
+
+Pan-only movement must preserve currently reported tilt and zoom and refuse to move if required current coordinates are unavailable. Validation and error reporting use the saved circular pan range. A supplied historical evaluation timestamp must require an additional movement override. No correction loop, daemon, cron-driven movement, or autonomous schedule execution is permitted.
+
 ---
 
 # 38. Future Milestones

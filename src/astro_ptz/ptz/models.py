@@ -12,6 +12,13 @@ class Position:
     pan: float | None = None; tilt: float | None = None; zoom: float | None = None
     def as_dict(self) -> dict[str, Any]: return asdict(self)
 @dataclass(frozen=True)
+class PtzStatus:
+    """A normalized PTZ status response, independent of the ONVIF client."""
+    position: Position
+    move_status: str = "unsupported"
+    def as_dict(self) -> dict[str, Any]:
+        return {"position": self.position.as_dict(), "move_status": self.move_status}
+@dataclass(frozen=True)
 class Profile:
     token: str; name: str | None; ptz_configuration_token: str | None
     def as_dict(self) -> dict[str, Any]: return asdict(self)

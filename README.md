@@ -102,3 +102,20 @@ Inspect the active persisted schedule segment and its desired endpoint/interpola
 ```
 
 Segments use half-open intervals: `start <= now < end`. Captures keep their fixed target. Transitions use the shortest signed circular displacement between their resolved wrapped endpoint pans, then wrap the intermediate result into the camera range. This handles the `-1/+1` seam without imposing a calibration-fit raw-pan branch or extra rotation. Moonrise legs and overnight transitions each choose their own shortest path. The command is a planning layer only: it does not fit calibration, query ONVIF, or move a camera.
+
+## Explicit one-shot pan application
+
+`apply-current` is manual-only. By default it reads the camera position and compares it to the current planned pan; it does not move the camera. `--move` performs exactly one absolute move, then polls the camera for bounded completion and verifies the final circular pan error. The defaults are a 15-second timeout, a 0.25-second polling interval, and a 3-degree tolerance. A timeout reports the last observed position and returns failure; it never sends a correction move.
+
+```bash
+# Read-only desired-versus-actual inspection.
+.venv/bin/astro-ptz --config config/astro_ptz.py schedule apply-current --json
+
+# Explicit one-shot movement using actual current time.
+.venv/bin/astro-ptz --config config/astro_ptz.py schedule apply-current --move --json
+
+# Send the same single move but return immediately, without final verification.
+.venv/bin/astro-ptz --config config/astro_ptz.py schedule apply-current --move --no-wait --json
+```
+
+The command uses optional normalized ONVIF MoveStatus (`moving`, `idle`, `unknown`, or `unsupported`) as a signal, but a measured in-tolerance position is sufficient because cameras vary in their status support. `--no-wait` performs no post-move position read and reports `within_tolerance: null`. The command uses circular pan error rather than naive numeric subtraction at the `-1/+1` seam. Pan error in degrees is an approximation derived from calibration slope. During a pan-only move, the camera's currently reported tilt and zoom are reused; no tilt/zoom defaults are invented. If tilt is unavailable, movement is refused. `--move` with `--at` additionally requires `--allow-historical-time`. There is no daemon, cron movement, correction loop, or autonomous schedule execution.

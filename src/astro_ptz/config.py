@@ -29,6 +29,9 @@ class Config:
     calibration_azimuth_uncertainty_degrees: float = 2.0
     calibration_outlier_warning_degrees: float = 4.0
     calibration_max_rms_error_degrees: float = 8.0
+    ptz_move_tolerance_degrees: float = 3.0
+    ptz_move_wait_timeout_seconds: float = 15.0
+    ptz_move_poll_interval_seconds: float = 0.25
 
     @property
     def astronomy_state_path(self) -> Path:
@@ -77,6 +80,9 @@ def load_config(path: Path | str | None = None) -> Config:
             calibration_azimuth_uncertainty_degrees=float(getattr(module, "CALIBRATION_AZIMUTH_UNCERTAINTY_DEGREES", 2.0)),
             calibration_outlier_warning_degrees=float(getattr(module, "CALIBRATION_OUTLIER_WARNING_DEGREES", 4.0)),
             calibration_max_rms_error_degrees=float(getattr(module, "CALIBRATION_MAX_RMS_ERROR_DEGREES", 8.0)),
+            ptz_move_tolerance_degrees=float(getattr(module, "PTZ_MOVE_TOLERANCE_DEGREES", 3.0)),
+            ptz_move_wait_timeout_seconds=float(getattr(module, "PTZ_MOVE_WAIT_TIMEOUT_SECONDS", 15.0)),
+            ptz_move_poll_interval_seconds=float(getattr(module, "PTZ_MOVE_POLL_INTERVAL_SECONDS", 0.25)),
         )
     except (TypeError, ValueError) as exc:
         raise ConfigurationError(f"Invalid configuration: {exc}") from exc
@@ -90,6 +96,8 @@ def load_config(path: Path | str | None = None) -> Config:
     if any(value is not None for value in camera_values) and not all(isinstance(value, str) and value for value in camera_values):
         raise ConfigurationError("CAMERA_HOST, CAMERA_USERNAME, and CAMERA_PASSWORD must be configured together")
     if not 1 <= config.camera_port <= 65535: raise ConfigurationError("CAMERA_PORT is out of range")
-    if min(config.calibration_azimuth_uncertainty_degrees, config.calibration_outlier_warning_degrees, config.calibration_max_rms_error_degrees) <= 0:
+    if min(config.calibration_azimuth_uncertainty_degrees, config.calibration_outlier_warning_degrees, config.calibration_max_rms_error_degrees, config.ptz_move_tolerance_degrees) <= 0:
         raise ConfigurationError("Calibration fit thresholds must be positive")
+    if config.ptz_move_wait_timeout_seconds <= 0 or config.ptz_move_poll_interval_seconds <= 0:
+        raise ConfigurationError("PTZ move wait timeout and poll interval must be positive")
     return config

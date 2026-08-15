@@ -11,6 +11,7 @@ from .ptz.onvif_adapter import OnvifPtzAdapter, PtzError
 from .ptz.fitting import FitError
 from .ptz.schedule_resolution import SchedulePtzResolver, ScheduleResolutionError
 from .ptz.current_schedule import CurrentScheduleService, CurrentScheduleError
+from .ptz.apply_current import ApplyCurrentService, ApplyCurrentError
 
 def emit(value: object, as_json: bool) -> None:
     if as_json: print(json.dumps(value, indent=2, sort_keys=True))
@@ -33,6 +34,12 @@ def parser() -> argparse.ArgumentParser:
     schedule_current = s.add_parser("current", help="Show the desired planned PTZ target now; never contacts the camera")
     schedule_current.add_argument("--at", help="ISO-8601 evaluation timestamp with timezone offset")
     schedule_current.add_argument("--json", action="store_true")
+    apply_current = s.add_parser("apply-current", help="Inspect or explicitly apply the current planned pan target")
+    apply_current.add_argument("--at", help="ISO-8601 evaluation timestamp with timezone offset")
+    apply_current.add_argument("--move", action="store_true", help="Perform exactly one absolute pan move")
+    apply_current.add_argument("--no-wait", action="store_true", help="Return after the one move without post-move verification")
+    apply_current.add_argument("--allow-historical-time", action="store_true", help="Required with --move and --at")
+    apply_current.add_argument("--json", action="store_true")
     commands.add_parser("status").add_argument("--json", action="store_true")
     for name in ("info", "profiles", "position", "capabilities", "calibration-show", "calibration-fit"):
         p.add_parser(name).add_argument("--json", action="store_true")
@@ -86,11 +93,21 @@ def main(argv: list[str] | None = None) -> int:
             else: at = datetime.now().astimezone()
             state = schedule.store.read({}); result = CurrentScheduleService(CalibrationService(config)).get_desired_ptz_state(state, at)
             emit(result, args.json); return 0
+        if args.group == "schedule" and args.action == "apply-current":
+            if args.move and args.at and not args.allow_historical_time: raise ApplyCurrentError("--move with --at requires --allow-historical-time")
+            if args.at:
+                at = datetime.fromisoformat(args.at.replace("Z", "+00:00"))
+                if at.tzinfo is None or at.utcoffset() is None: raise ApplyCurrentError("--at must include a timezone offset")
+            else: at = datetime.now().astimezone()
+            if args.no_wait and not args.move: raise ApplyCurrentError("--no-wait requires --move")
+            state = schedule.store.read({}); result = ApplyCurrentService(config, CalibrationService(config), OnvifPtzAdapter(config)).apply(state, at, args.move, args.no_wait)
+            emit(result, args.json)
+            return 1 if result.get("moved") and result.get("verification_performed") and not result.get("within_tolerance") else 0
         if args.group == "schedule":
             state = schedule.store.read({}); emit(state if args.json else summary(state, "schedule"), args.json); return 0
         astronomy_state = astronomy.initialize(); schedule_state = schedule.store.read({})
         value = {"astronomy": summary(astronomy_state, "astronomy"), "schedule": summary(schedule_state, "schedule")}
         emit(value, args.json); return 0
-    except (ConfigurationError, StateError, PtzError, FitError, ScheduleResolutionError, CurrentScheduleError, OSError, ValueError) as exc:
+    except (ConfigurationError, StateError, PtzError, FitError, ScheduleResolutionError, CurrentScheduleError, ApplyCurrentError, OSError, ValueError) as exc:
         print(f"astro-ptz: {exc}", file=sys.stderr); return 2
 if __name__ == "__main__": raise SystemExit(main())

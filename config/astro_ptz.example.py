@@ -22,3 +22,9 @@ CAMERA_PTZ_PROFILE_TOKEN = None
 CALIBRATION_AZIMUTH_UNCERTAINTY_DEGREES = 2.0
 CALIBRATION_OUTLIER_WARNING_DEGREES = 4.0
 CALIBRATION_MAX_RMS_ERROR_DEGREES = 8.0
+
+# Post-move verification tolerance for explicit one-shot alignment.
+PTZ_MOVE_TOLERANCE_DEGREES = 3.0
+# One-shot move verification polls after the one AbsoluteMove command.
+PTZ_MOVE_WAIT_TIMEOUT_SECONDS = 15.0
+PTZ_MOVE_POLL_INTERVAL_SECONDS = 0.25

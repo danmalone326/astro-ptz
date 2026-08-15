@@ -2,7 +2,7 @@
 from __future__ import annotations
 from typing import Any, Callable
 from ..config import Config
-from .models import Capabilities, Position, Profile, Range
+from .models import Capabilities, Position, Profile, PtzStatus, Range
 
 class PtzError(RuntimeError): pass
 def get(value: Any, name: str, default: Any = None) -> Any: return value.get(name, default) if isinstance(value, dict) else getattr(value, name, default)
@@ -43,12 +43,17 @@ class OnvifPtzAdapter:
         if found is None: raise PtzError("Camera has no PTZ-enabled media profile")
         return found
     def position(self) -> Position:
+        return self.status().position
+    def status(self) -> PtzStatus:
         _, ptz = self._services(); profile = self.selected_profile()
         try: status = ptz.GetStatus(profile.token)
         except Exception as exc: raise PtzError(f"Unable to read current PTZ position: {type(exc).__name__}") from exc
         position = get(status, "Position")
         pan_tilt, zoom = get(position, "PanTilt"), get(position, "Zoom")
-        return Position(_number(get(pan_tilt, "x")), _number(get(pan_tilt, "y")), _number(get(zoom, "x")))
+        return PtzStatus(
+            Position(_number(get(pan_tilt, "x")), _number(get(pan_tilt, "y")), _number(get(zoom, "x"))),
+            _move_status(get(status, "MoveStatus")),
+        )
     def capabilities(self) -> Capabilities:
         _, ptz = self._services(); profile = self.selected_profile()
         if not profile.ptz_configuration_token: return Capabilities(ptz_service=True)
@@ -62,7 +67,7 @@ class OnvifPtzAdapter:
     def info(self) -> dict[str, Any]:
         profile = self.selected_profile(); capabilities = self.capabilities()
         return {"selected_profile": profile.as_dict(), "capabilities": capabilities.as_dict()}
-    def move_absolute(self, pan: float, tilt: float, zoom: float | None = None) -> Position:
+    def send_absolute_move(self, pan: float, tilt: float, zoom: float | None = None) -> None:
         caps = self.capabilities(); self._validate(caps.pan, pan, "pan"); self._validate(caps.tilt, tilt, "tilt")
         if zoom is not None: self._validate(caps.zoom, zoom, "zoom")
         if not caps.absolute_move: raise PtzError("Camera does not report absolute PTZ movement")
@@ -70,6 +75,9 @@ class OnvifPtzAdapter:
         if zoom is not None: position["Zoom"] = {"x": zoom}
         try: ptz.AbsoluteMove(profile.token, position)
         except Exception as exc: raise PtzError(f"Absolute PTZ move failed: {type(exc).__name__}") from exc
+    def move_absolute(self, pan: float, tilt: float, zoom: float | None = None) -> Position:
+        """Compatibility command: send one move, then take one immediate reading."""
+        self.send_absolute_move(pan, tilt, zoom)
         return self.position()
     @staticmethod
     def _validate(space: Range | None, value: float, name: str) -> None:
@@ -78,3 +86,14 @@ class OnvifPtzAdapter:
 def _number(value: Any) -> float | None:
     try: return float(value) if value is not None else None
     except (TypeError, ValueError): return None
+
+def _move_status(value: Any) -> str:
+    """Normalize optional ONVIF MoveStatus without exposing library objects."""
+    if value is None:
+        return "unsupported"
+    # ONVIF normally supplies MoveStatus.PanTilt as IDLE or MOVING.
+    raw = get(value, "PanTilt", value)
+    text = str(raw).strip().lower()
+    if text in {"idle", "moving", "unknown"}:
+        return text
+    return "unknown"

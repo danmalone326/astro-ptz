@@ -23,8 +23,17 @@ def test_inspection_normalizes_without_movement(config):
     subject, camera = adapter(config)
     assert subject.selected_profile().token == "video"
     assert subject.position().pan == .2
+    assert subject.status().move_status == "unsupported"
     caps = subject.capabilities(); assert caps.pan.minimum == -1 and caps.tilt.maximum == .5 and caps.zoom.maximum == 1
     assert camera.ptz_service.moves == []
+
+def test_status_normalizes_optional_onvif_move_status(config):
+    subject, _ = adapter(config)
+    class Moving(Ptz):
+        def GetStatus(self, profile_token):
+            return NS(Position=NS(PanTilt=NS(x=.2, y=-.1), Zoom=NS(x=.3)), MoveStatus=NS(PanTilt="MOVING"))
+    subject.client_factory = lambda *args: NS(media=lambda: NS(GetProfiles=lambda: [NS(token="video", Name="Video", PTZConfiguration=NS(token="ptz-config"))]), ptz=lambda: Moving())
+    assert subject.status().move_status == "moving"
 
 def test_absolute_move_is_explicit_and_range_checked(config):
     subject, camera = adapter(config)
