@@ -34,8 +34,8 @@ class Config:
     ptz_move_poll_interval_seconds: float = 0.25
     ptz_tilt_move_tolerance: float = 0.02
     ptz_zoom_move_tolerance: float = 0.02
-    ptz_move_interval_seconds: float = 30.0
-    astronomy_refresh_interval_seconds: float = 21600.0
+    ptz_move_interval_minutes: float = 1.0
+    astronomy_refresh_interval_minutes: float = 360.0
     ptz_framing: dict[str, dict[str, float]] = field(default_factory=lambda: {"sunrise": {"tilt": 0.0, "zoom": 0.0}, "sunset": {"tilt": 0.0, "zoom": 0.0}, "moonrise": {"tilt": 0.0, "zoom": 0.0}})
 
     @property
@@ -95,7 +95,7 @@ def load_config(path: Path | str | None = None) -> Config:
             ptz_move_wait_timeout_seconds=float(getattr(module, "PTZ_MOVE_WAIT_TIMEOUT_SECONDS", 15.0)),
             ptz_move_poll_interval_seconds=float(getattr(module, "PTZ_MOVE_POLL_INTERVAL_SECONDS", 0.25)),
             ptz_tilt_move_tolerance=float(getattr(module, "PTZ_TILT_MOVE_TOLERANCE", .02)), ptz_zoom_move_tolerance=float(getattr(module, "PTZ_ZOOM_MOVE_TOLERANCE", .02)),
-            ptz_move_interval_seconds=float(getattr(module, "PTZ_MOVE_INTERVAL_SECONDS", 30)), astronomy_refresh_interval_seconds=float(getattr(module, "ASTRONOMY_REFRESH_INTERVAL_SECONDS", 21600)),
+            ptz_move_interval_minutes=float(getattr(module, "PTZ_MOVE_INTERVAL_MINUTES", 1)), astronomy_refresh_interval_minutes=float(getattr(module, "ASTRONOMY_REFRESH_INTERVAL_MINUTES", 360)),
             ptz_framing=getattr(module, "PTZ_FRAMING"),
         )
     except (TypeError, ValueError) as exc:

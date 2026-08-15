@@ -41,7 +41,7 @@ def test_fresh_state_skips_refresh_and_invalid_schedule_rebuilds(config):
 def test_due_rules_and_overlap_do_no_work(config):
     service, events = subject(config)
     assert service.refresh_due({}) and service.refresh_due({"days": {"x": {}}, "stale": True})
-    old = (datetime.now().astimezone() - timedelta(seconds=config.astronomy_refresh_interval_seconds + 1)).isoformat()
+    old = (datetime.now().astimezone() - timedelta(minutes=config.astronomy_refresh_interval_minutes + 1)).isoformat()
     assert service.refresh_due({"days": {"x": {}}, "stale": False, "missing_dates": [], "last_refresh": old})
     config.state_directory.mkdir(parents=True, exist_ok=True)
     with (config.state_directory / "executor.run.lock").open("a+") as lock:
@@ -50,10 +50,42 @@ def test_due_rules_and_overlap_do_no_work(config):
 
 def test_systemd_units_are_oneshot_safe_and_generic():
     service = open("deploy/systemd/astro-ptz-executor.service").read(); timer = open("deploy/systemd/astro-ptz-executor.timer").read()
-    assert "Type=oneshot" in service and "executor run" in service and "OnUnitActiveSec=30s" in timer
+    assert "Type=oneshot" in service and "User=astro-ptz" in service and "executor run" in service and "OnUnitActiveSec=1min" in timer
     assert not any(secret in service + timer for secret in ("192.168.", "password", "username"))
 
 def test_status_staleness_does_not_flag_paused_executor(config):
     service, _ = subject(config); service.store.write({"last_run": (datetime.now().astimezone() - timedelta(minutes=5)).isoformat()})
     assert service.status()["stale"]
     service.pause(); assert not service.status()["stale"]
+
+def test_move_due_tolerance_and_old_state_compatibility(config):
+    service, _ = subject(config); now = datetime.now().astimezone(); interval = config.ptz_move_interval_minutes * 60
+    assert service.move_due({})
+    assert not service.move_due({"last_move_cycle": (now - timedelta(seconds=interval - 6)).isoformat()})
+    assert service.move_due({"last_move_cycle": (now - timedelta(seconds=interval - 5)).isoformat()})
+    assert service.move_due({"last_move_cycle": (now - timedelta(seconds=interval + 1)).isoformat()})
+    service.store.write({"configured_move_interval_seconds": 30}); assert service.status()["configured_move_interval_minutes"] == 1
+
+def test_move_cycle_success_failure_no_active_and_not_due(config):
+    fresh = {"days": {"x": {}}, "stale": False, "missing_dates": [], "last_refresh": datetime.now().astimezone().isoformat()}
+    service, _ = subject(config, fresh); result = service.run(); assert result["last_move_cycle"] and result["last_move_attempt"]
+    failed, _ = subject(config, fresh); failed.store.write({}); failed.move = lambda _: (_ for _ in ()).throw(RuntimeError())
+    result = failed.run(); assert result["last_move_cycle"] and result["last_move_attempt"] and not result["last_move_success"]
+    inactive, _ = subject(config, fresh); inactive.store.write({}); inactive.move = lambda _: {"moved": False, "plan": {"active": False}}
+    result = inactive.run(); assert result["last_move_cycle"] and "last_move_attempt" not in result
+    inactive.store.write({"last_move_cycle": datetime.now().astimezone().isoformat()}); inactive.run(); assert "last_move_attempt" not in inactive.status()
+
+def test_pause_resume_and_not_due_do_not_contact_move_but_maintenance_runs(config):
+    stale = {"days": {}, "stale": True, "missing_dates": ["x"], "last_refresh": None}
+    service, events = subject(config, stale, paused=True); service.run(); assert "move" not in events and "refresh" in events and "last_move_cycle" not in service.status()
+    service.resume(); assert service.move_due(service.status())
+    fresh = {"days": {"x": {}}, "stale": False, "missing_dates": [], "last_refresh": datetime.now().astimezone().isoformat()}
+    due, events = subject(config, stale); due.store.write({"last_move_cycle": datetime.now().astimezone().isoformat()}); due.run(); assert "move" not in events and "refresh" in events
+
+def test_astronomy_minutes_tolerance_malformed_and_heartbeat_stale(config):
+    service, _ = subject(config); now = datetime.now().astimezone(); interval = config.astronomy_refresh_interval_minutes * 60
+    base = {"days": {"x": {}}, "stale": False, "missing_dates": []}
+    assert not service.refresh_due({**base, "last_refresh": (now - timedelta(seconds=interval - 6)).isoformat()})
+    assert service.refresh_due({**base, "last_refresh": (now - timedelta(seconds=interval - 5)).isoformat()})
+    assert service.refresh_due({**base, "last_refresh": "bad"}) and service.refresh_due({**base, "missing_dates": ["x"]})
+    large = config.__class__(**{**config.__dict__, "ptz_move_interval_minutes": 999}); health, _ = subject(large); health.store.write({"last_run": now.isoformat()}); assert not health.status()["stale"]
