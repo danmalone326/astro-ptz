@@ -1,0 +1,7 @@
+[Unit]
+Description=astro-ptz short-lived executor
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/astro-ptz
+ExecStart=/opt/astro-ptz/.venv/bin/astro-ptz --config /opt/astro-ptz/config/astro_ptz.py executor run

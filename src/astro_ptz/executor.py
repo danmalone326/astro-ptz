@@ -1,0 +1,54 @@
+"""Short-lived autonomous orchestration; invoked by a timer, never a daemon."""
+from __future__ import annotations
+from datetime import datetime
+from pathlib import Path
+import fcntl
+from typing import Any, Callable
+from .config import Config
+from .state import JsonStateStore
+from .astronomy import AstronomyService
+from .schedule_service import ScheduleService
+from .ptz.apply_current import ApplyCurrentService
+from .ptz.calibration import CalibrationService
+from .ptz.onvif_adapter import OnvifPtzAdapter
+
+def now() -> str: return datetime.now().astimezone().isoformat(timespec="seconds")
+class Executor:
+    def __init__(self, config: Config, *, astronomy_factory: Callable[[Config], Any] = AstronomyService, schedule_factory: Callable[[Config], Any] = ScheduleService, move: Callable[[dict[str, Any]], dict[str, Any]] | None = None) -> None:
+        self.config = config; self.store = JsonStateStore(config.executor_state_path, config.lock_timeout_seconds)
+        self.astronomy_factory, self.schedule_factory, self.move = astronomy_factory, schedule_factory, move
+    def pause(self) -> dict[str, Any]:
+        self.config.state_directory.mkdir(parents=True, exist_ok=True); self.config.executor_pause_path.touch(exist_ok=True); return self.status()
+    def resume(self) -> dict[str, Any]:
+        self.config.executor_pause_path.unlink(missing_ok=True); return self.status()
+    def status(self) -> dict[str, Any]:
+        value = self.store.read({}); paused = self.config.executor_pause_path.exists()
+        value.update({"paused": paused, "configured_move_interval_seconds": self.config.ptz_move_interval_seconds, "configured_astronomy_refresh_interval_seconds": self.config.astronomy_refresh_interval_seconds})
+        try: stale = not paused and (datetime.now().astimezone() - datetime.fromisoformat(value["last_run"].replace("Z", "+00:00"))).total_seconds() > self.config.ptz_move_interval_seconds * 3
+        except (KeyError, TypeError, ValueError): stale = not paused
+        value["stale"] = stale; return value
+    def run(self) -> dict[str, Any]:
+        self.config.state_directory.mkdir(parents=True, exist_ok=True)
+        with (self.config.state_directory / "executor.run.lock").open("a+") as lock:
+            try: fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError: return {"already_running": True, "paused": self.config.executor_pause_path.exists()}
+            prior = self.store.read({}); result: dict[str, Any] = {**prior, "last_run": now(), "paused": self.config.executor_pause_path.exists(), "configured_move_interval_seconds": self.config.ptz_move_interval_seconds, "configured_astronomy_refresh_interval_seconds": self.config.astronomy_refresh_interval_seconds}
+            astronomy, schedule = self.astronomy_factory(self.config), self.schedule_factory(self.config)
+            if not result["paused"]:
+                try:
+                    state = schedule.store.read({}); move = self.move(state) if self.move else ApplyCurrentService(self.config, CalibrationService(self.config), OnvifPtzAdapter(self.config)).apply(state, datetime.now().astimezone(), True, False, "all")
+                    result.update({"last_move_attempt": now(), "last_move_result": move, "last_move_success": bool(move.get("within_tolerance", not move.get("moved")))})
+                except Exception as exc: result.update({"last_move_attempt": now(), "last_move_success": False, "last_error": f"move: {type(exc).__name__}"})
+            ast = astronomy.initialize(); due = self.refresh_due(ast)
+            if due:
+                ok, refresh = astronomy.refresh(); result.update({"last_refresh_attempt": now(), "last_refresh_success": ok, "last_refresh_result": refresh.get("last_error")})
+                if ok:
+                    built, built_state = schedule.build(); result.update({"last_schedule_build": now(), "last_schedule_build_result": built})
+            elif (not schedule.store.read({}).get("valid")) and ast.get("days"):
+                built, built_state = schedule.build(); result.update({"last_schedule_build": now(), "last_schedule_build_result": built})
+            result["last_result"] = "ok"; self.store.write(result); return result
+    def refresh_due(self, astronomy_state: dict[str, Any]) -> bool:
+        if not astronomy_state.get("days") or astronomy_state.get("stale") or astronomy_state.get("missing_dates"): return True
+        stamp = astronomy_state.get("last_refresh")
+        try: return (datetime.now().astimezone() - datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))).total_seconds() >= self.config.astronomy_refresh_interval_seconds
+        except (TypeError, ValueError): return True

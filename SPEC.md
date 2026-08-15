@@ -1460,6 +1460,10 @@ Static `PTZ_FRAMING` policy provides finite numeric tilt and zoom values for eac
 
 `schedule apply-current --move` remains compatibility-safe pan-only movement and is equivalent to `--axes pan`: it commands planned pan with the camera's current tilt and zoom. `--axes all` is the explicit opt-in for one AbsoluteMove containing the already-planned pan, tilt, and zoom. Live movement validates every commanded axis against ONVIF-reported ranges without clamping. Waited verification uses circular pan tolerance plus configured linear tilt and zoom tolerances for all-axis moves; pan-only verification remains pan-only. `--no-wait` still performs one move and no post-move verification. No correction movement or autonomous execution is introduced.
 
+## Short-lived autonomous executor
+
+`executor run` is timer-invoked and exits after one run; it is not a daemon. It holds a non-blocking application lock over one all-axis move (unless a persistent pause marker is present), then due astronomy maintenance and schedule rebuilding, and persists status. A second run exits as `already_running` without camera or maintenance access. Astronomy is due when missing, stale, incomplete, malformed, or older than the configured refresh interval. Pause blocks only autonomous movement.
+
 ---
 
 # 38. Future Milestones

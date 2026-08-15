@@ -1,0 +1,11 @@
+[Unit]
+Description=Run astro-ptz executor every 30 seconds
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=1s
+Unit=astro-ptz-executor.service
+
+[Install]
+WantedBy=timers.target

@@ -12,6 +12,7 @@ from .ptz.fitting import FitError
 from .ptz.schedule_resolution import SchedulePtzResolver, ScheduleResolutionError
 from .ptz.current_schedule import CurrentScheduleService, CurrentScheduleError
 from .ptz.apply_current import ApplyCurrentService, ApplyCurrentError
+from .executor import Executor
 
 def emit(value: object, as_json: bool) -> None:
     if as_json: print(json.dumps(value, indent=2, sort_keys=True))
@@ -21,12 +22,37 @@ def emit(value: object, as_json: bool) -> None:
 def summary(state: dict, kind: str) -> dict:
     if kind == "astronomy": return {key: state.get(key) for key in ("last_refresh", "missing_dates", "stale", "last_error", "aliases")}
     return {key: state.get(key) for key in ("generated_at", "valid", "segment_count", "first_segment_start", "last_segment_end", "last_error")}
+def executor_text(action: str, value: dict) -> str:
+    if action == "pause": return "executor paused"
+    if action == "resume": return "executor resumed"
+    if action == "run":
+        if value.get("already_running"): return "executor run: already_running"
+        lines = ["executor run: ok", f"paused: {value.get('paused', False)}"]
+        move = value.get("last_move_result")
+        if value.get("paused"): lines += ["move: skipped", "reason: paused"]
+        elif isinstance(move, dict):
+            lines.append("move: success" if value.get("last_move_success") else "move: failed")
+            target = move.get("requested_target", {})
+            for key in ("pan", "tilt", "zoom"):
+                if key in target: lines.append(f"desired_{key}: {target[key]}")
+            for key in ("final_pan", "within_tolerance"):
+                if key in move: lines.append(f"{key}: {move[key]}")
+        else: lines += ["move: skipped", "reason: no_active_segment"]
+        lines.append("astronomy_refresh: " + ("success" if value.get("last_refresh_success") else "skipped"))
+        lines.append("schedule_build: " + ("success" if value.get("last_schedule_build_result") else "skipped"))
+        return "\n".join(lines)
+    lines = [f"executor: {'paused' if value.get('paused') else 'active'}"]
+    for key in ("paused", "stale", "last_run", "last_result", "last_move_attempt", "last_move_success", "last_refresh_success", "last_schedule_build", "configured_move_interval_seconds", "configured_astronomy_refresh_interval_seconds"):
+        if key in value: lines.append(f"{key.replace('configured_', '').replace('_', ' ')}: {value[key]}")
+    return "\n".join(lines)
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="astro-ptz"); root.add_argument("--config", help="Path to local Python config")
     commands = root.add_subparsers(dest="group", required=True)
     astronomy = commands.add_parser("astronomy"); a = astronomy.add_subparsers(dest="action", required=True)
     schedule = commands.add_parser("schedule"); s = schedule.add_subparsers(dest="action", required=True)
     ptz = commands.add_parser("ptz"); p = ptz.add_subparsers(dest="action", required=True)
+    executor = commands.add_parser("executor"); e = executor.add_subparsers(dest="action", required=True)
+    for name in ("run", "pause", "resume", "status"): e.add_parser(name).add_argument("--json", action="store_true")
     for sub in (a.add_parser("refresh"), a.add_parser("show"), s.add_parser("build"), s.add_parser("show")):
         sub.add_argument("--json", action="store_true")
     schedule_resolve = s.add_parser("resolve-ptz", help="Resolve stored schedule endpoints through calibration; never contacts the camera")
@@ -57,6 +83,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         config = load_config(args.config); astronomy = AstronomyService(config); schedule = ScheduleService(config)
+        if args.group == "executor":
+            service = Executor(config); value = getattr(service, args.action)()
+            if args.json: emit(value, True)
+            else: print(executor_text(args.action, value))
+            return 0
         if args.group == "ptz":
             calibration = CalibrationService(config)
             if args.action == "calibration-show":
