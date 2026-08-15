@@ -97,3 +97,11 @@ def test_second_heartbeat_reports_current_not_due_not_historical_move(config):
     assert second["last_move_cycle"] == cycle and second["last_move_attempt"] == attempt and events.count("move") == 1
     service.store.write({"configured_move_interval_seconds": 30, "configured_astronomy_refresh_interval_seconds": 21600})
     assert "seconds" not in str(service.status())
+
+def test_status_derives_astronomy_refresh_timing_from_authoritative_state(config):
+    service, _ = subject(config); refresh = "2026-08-15T06:34:42-07:00"
+    from astro_ptz.state import JsonStateStore
+    JsonStateStore(config.astronomy_state_path).write({"last_refresh": refresh})
+    status = service.status(); assert status["last_astronomy_refresh"] == refresh
+    assert status["next_astronomy_refresh_due"] == "2026-08-15T12:34:42-07:00"
+    JsonStateStore(config.astronomy_state_path).write({"last_refresh": "bad"}); assert service.status()["next_astronomy_refresh_due"] == "unknown"

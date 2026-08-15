@@ -1,6 +1,6 @@
 """Short-lived autonomous orchestration; invoked by a timer, never a daemon."""
 from __future__ import annotations
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 import fcntl
 from typing import Any, Callable
@@ -28,7 +28,17 @@ class Executor:
         value.update({"paused": paused, "configured_move_interval_minutes": self.config.ptz_move_interval_minutes, "configured_astronomy_refresh_interval_minutes": self.config.astronomy_refresh_interval_minutes})
         try: stale = not paused and (datetime.now().astimezone() - datetime.fromisoformat(value["last_run"].replace("Z", "+00:00"))).total_seconds() > EXECUTOR_HEARTBEAT_STALE_SECONDS
         except (KeyError, TypeError, ValueError): stale = not paused
-        value["stale"] = stale; return value
+        value["stale"] = stale
+        astronomy = JsonStateStore(self.config.astronomy_state_path, self.config.lock_timeout_seconds).read({})
+        refresh = astronomy.get("last_refresh")
+        value["last_astronomy_refresh"] = refresh or None
+        if not refresh:
+            value["next_astronomy_refresh_due"] = "now"
+        else:
+            try:
+                value["next_astronomy_refresh_due"] = (datetime.fromisoformat(str(refresh).replace("Z", "+00:00")) + timedelta(minutes=self.config.astronomy_refresh_interval_minutes)).isoformat(timespec="seconds")
+            except (TypeError, ValueError): value["next_astronomy_refresh_due"] = "unknown"
+        return value
     def run(self) -> dict[str, Any]:
         self.config.state_directory.mkdir(parents=True, exist_ok=True)
         with (self.config.state_directory / "executor.run.lock").open("a+") as lock:

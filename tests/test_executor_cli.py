@@ -18,3 +18,7 @@ def test_run_text_uses_current_cycle_not_historical_move():
     text = executor_text("run", value)
     assert "move: skipped" in text and "reason: not_due" in text
     assert "desired_pan" not in text and "final_pan" not in text
+
+def test_status_text_includes_concise_astronomy_refresh_timing():
+    text = executor_text("status", {"paused": False, "last_astronomy_refresh": "x", "next_astronomy_refresh_due": "y", "configured_astronomy_refresh_interval_minutes": 360})
+    assert "last astronomy refresh: x" in text and "next astronomy refresh due: y" in text

@@ -43,7 +43,7 @@ def executor_text(action: str, value: dict) -> str:
         lines.append("schedule_build: " + ("success" if value.get("last_schedule_build_result") else "skipped"))
         return "\n".join(lines)
     lines = [f"executor: {'paused' if value.get('paused') else 'active'}"]
-    for key in ("paused", "stale", "last_run", "last_result", "last_move_cycle", "last_move_attempt", "last_move_success", "last_refresh_success", "last_schedule_build", "configured_move_interval_minutes", "configured_astronomy_refresh_interval_minutes"):
+    for key in ("paused", "stale", "last_run", "last_result", "last_move_cycle", "last_move_attempt", "last_move_success", "last_refresh_success", "last_schedule_build", "configured_move_interval_minutes", "last_astronomy_refresh", "next_astronomy_refresh_due", "configured_astronomy_refresh_interval_minutes"):
         if key in value: lines.append(f"{key.replace('configured_', '').replace('_', ' ')}: {value[key]}")
     return "\n".join(lines)
 def parser() -> argparse.ArgumentParser:
