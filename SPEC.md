@@ -1426,6 +1426,12 @@ Persist the accepted model with its slope, intercept, pan range/period, pan-unwr
 
 Provide explicit fitting and read-only azimuth-resolution commands. Resolution normalizes physical azimuth to the 0–360° circle, calculates raw pan, then wraps it into the saved reported camera pan range. It must never move the camera. Schedule execution remains a later milestone.
 
+## Schedule-to-PTZ target resolution
+
+Keep stored schedule segments camera-independent and expressed as astronomical positions. A separate read-only resolution layer may derive start/end PTZ targets using the persisted calibration model. The derived view must retain source kind/azimuth, resolved pan, raw-pan/wrap diagnostics, and calibration model provenance without mutating or persisting the base schedule.
+
+Schedule target resolution must not fit calibration, query ONVIF, or move a camera. It validates that every endpoint resolves and that captures, adjacent segments, moonrise splits, and cross-midnight transitions remain continuous, comparing pan values with circular equivalence. Actual movement, interpolation, and schedule execution remain future work.
+
 ---
 
 # 38. Future Milestones

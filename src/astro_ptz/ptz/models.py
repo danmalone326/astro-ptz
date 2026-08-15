@@ -21,3 +21,9 @@ class Capabilities:
     absolute_move: bool = False; ptz_service: bool = False
     def as_dict(self) -> dict[str, Any]:
         return {"pan": asdict(self.pan) if self.pan else None, "tilt": asdict(self.tilt) if self.tilt else None, "zoom": asdict(self.zoom) if self.zoom else None, "absolute_move": self.absolute_move, "ptz_service": self.ptz_service}
+@dataclass(frozen=True)
+class ResolvedPtzTarget:
+    source_kind: str; source_azimuth_degrees: float; pan: float
+    raw_pan: float; pan_wrapped: bool; calibration_model_version: int; calibration_fit_at: str | None
+    tilt: float | None = None; zoom: float | None = None
+    def as_dict(self) -> dict[str, Any]: return asdict(self)

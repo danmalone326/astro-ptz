@@ -8,6 +8,7 @@ from .state import JsonStateStore, StateError
 from .ptz.calibration import CalibrationService
 from .ptz.onvif_adapter import OnvifPtzAdapter, PtzError
 from .ptz.fitting import FitError
+from .ptz.schedule_resolution import SchedulePtzResolver, ScheduleResolutionError
 
 def emit(value: object, as_json: bool) -> None:
     if as_json: print(json.dumps(value, indent=2, sort_keys=True))
@@ -25,6 +26,8 @@ def parser() -> argparse.ArgumentParser:
     ptz = commands.add_parser("ptz"); p = ptz.add_subparsers(dest="action", required=True)
     for sub in (a.add_parser("refresh"), a.add_parser("show"), s.add_parser("build"), s.add_parser("show")):
         sub.add_argument("--json", action="store_true")
+    schedule_resolve = s.add_parser("resolve-ptz", help="Resolve stored schedule endpoints through calibration; never contacts the camera")
+    schedule_resolve.add_argument("--segment-id"); schedule_resolve.add_argument("--json", action="store_true")
     commands.add_parser("status").add_argument("--json", action="store_true")
     for name in ("info", "profiles", "position", "capabilities", "calibration-show", "calibration-fit"):
         p.add_parser(name).add_argument("--json", action="store_true")
@@ -68,11 +71,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.group == "astronomy": emit(astronomy.initialize() if args.json else summary(astronomy.initialize(), "astronomy"), args.json); return 0
         if args.group == "schedule" and args.action == "build":
             ok, state = schedule.build(); emit(summary(state, "schedule") if not args.json else state, args.json); return 0 if ok else 1
+        if args.group == "schedule" and args.action == "resolve-ptz":
+            state = schedule.store.read({}); result = SchedulePtzResolver(CalibrationService(config)).resolve(state, args.segment_id)
+            emit(result, args.json); return 0 if result["valid"] else 1
         if args.group == "schedule":
             state = schedule.store.read({}); emit(state if args.json else summary(state, "schedule"), args.json); return 0
         astronomy_state = astronomy.initialize(); schedule_state = schedule.store.read({})
         value = {"astronomy": summary(astronomy_state, "astronomy"), "schedule": summary(schedule_state, "schedule")}
         emit(value, args.json); return 0
-    except (ConfigurationError, StateError, PtzError, FitError, OSError, ValueError) as exc:
+    except (ConfigurationError, StateError, PtzError, FitError, ScheduleResolutionError, OSError, ValueError) as exc:
         print(f"astro-ptz: {exc}", file=sys.stderr); return 2
 if __name__ == "__main__": raise SystemExit(main())

@@ -80,3 +80,14 @@ Calibration observations are approximate visual landmark estimates. Fit the reta
 ```
 
 The model is saved in `ptz_calibration.json` alongside the raw points. It includes slope, intercept, the camera-reported circular pan range and period, pan-unwrapping method, residual statistics, and warnings. Fitting therefore requires the camera to report its absolute pan range. Runtime resolution always wraps the raw linear pan prediction into that saved circular range. Points exceeding the default 4° residual warning remain included; a fit whose RMS exceeds the default 8° acceptance limit does not replace the previous valid model. `resolve-azimuth` uses the saved range and never contacts or moves the camera.
+
+## Schedule endpoint PTZ resolution
+
+The stored camera schedule remains astronomy-only. Resolve it through the saved calibration model as a derived, in-memory inspection view; this neither persists a camera-specific schedule nor contacts ONVIF hardware.
+
+```bash
+.venv/bin/astro-ptz --config config/astro_ptz.py schedule resolve-ptz --json
+.venv/bin/astro-ptz --config config/astro_ptz.py schedule resolve-ptz --segment-id SEGMENT_ID --json
+```
+
+Each endpoint retains its astronomical position and adds a project-owned PTZ target with source kind/azimuth, raw and wrapped pan, wrap diagnostic, and calibration model metadata. The resolver validates capture and adjacent-segment continuity using circular pan equivalence. It resolves endpoints only; it does not interpolate, connect to a camera, or execute a schedule.

@@ -1,0 +1,38 @@
+from astro_ptz.ptz.calibration import CalibrationService
+from astro_ptz.ptz.fitting import fit
+from astro_ptz.ptz.schedule_resolution import SchedulePtzResolver, ScheduleResolutionError
+from astro_ptz.schedule_service import ScheduleService
+
+REAL = [(8, .801972210), (53, -.946416676), (105, -.658972204), (204, -.107722223), (320, .560361087), (353, .760999978)]
+def points(): return [{"id": str(index), "azimuth_degrees": azimuth, "pan": pan} for index, (azimuth, pan) in enumerate(REAL)]
+
+def prepared(config, days):
+    schedule = ScheduleService(config)
+    schedule.astronomy = type("Astronomy", (), {"initialize": lambda self: {"days": days, "last_refresh": "x", "last_successful_request_url": "x"}})()
+    ok, state = schedule.build(); assert ok
+    calibration = CalibrationService(config); calibration.store.write({"points": points(), "model": fit(points(), 4, 8)["model"]})
+    return SchedulePtzResolver(calibration), state
+
+def test_resolves_schedule_endpoints_moonrise_and_continuity(config, days):
+    resolver, state = prepared(config, days); result = resolver.resolve(state)
+    assert result["valid"] and result["segment_count"] == len(state["segments"])
+    moon = next(segment for segment in result["segments"] if segment["purpose"] == "moonrise_capture_start_to_moonrise_capture_end")
+    assert moon["start_ptz_target"]["source_kind"] == "moonrise"
+    assert moon["start_ptz_target"]["pan"] == moon["end_ptz_target"]["pan"]
+    assert all("raw_pan" in segment["start_ptz_target"] for segment in result["segments"])
+
+def test_resolve_segment_and_model_errors(config, days):
+    resolver, state = prepared(config, days); segment_id = state["segments"][0]["id"]
+    result = resolver.resolve(state, segment_id)
+    assert result["valid"] and result["segment_count"] == 1
+    try: resolver.resolve(state, "missing")
+    except ScheduleResolutionError: pass
+    else: assert False
+    CalibrationService(config).store.write({"model": {"type": "linear-circular-azimuth", "version": 1, "valid": True}})
+    invalid = resolver.resolve(state)
+    assert not invalid["valid"] and "obsolete" in invalid["errors"][0]
+
+def test_malformed_position_is_not_silently_skipped(config, days):
+    resolver, state = prepared(config, days); state["segments"][0]["start_position"] = {"kind": "sunrise"}
+    result = resolver.resolve(state)
+    assert not result["valid"] and result["errors"]
