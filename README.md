@@ -1,140 +1,172 @@
 # astro-ptz
 
-Planning-only migration of the Node-RED Sun/Moon cache and camera scheduler. It consumes an external astronomy API; it does not calculate astronomy, run a daemon, or control ONVIF/PTZ hardware.
+astro-ptz is a standalone Python application for Raspberry Pi and Linux systems with an ONVIF PTZ camera. It consumes astronomy data from an external provider, builds a continuous camera-independent astronomy schedule, maps astronomical targets through camera calibration into ONVIF PTZ positions, and supports both manual and autonomous movement. Autonomous operation uses a short-lived executor invoked by systemd, not a persistent Python daemon.
 
-PTZ discovery and calibration tooling is available, but autonomous schedule execution is deliberately not implemented.
+## What it does
 
-## Setup
+astro-ptz keeps a rolling five-day cache of local astronomy events, covering yesterday through three days ahead. From those events it creates sunrise and sunset capture periods with continuous transitions between targets. An optional moonrise hold is inserted when the provider supplies a usable moonrise azimuth and the configured moonrise window fits entirely inside a transition.
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[dev]'
-cp config/astro_ptz.example.py config/astro_ptz.py
-```
+The stored schedule is astronomy-only: it knows event kinds and true astronomical azimuths, not camera coordinates. When a target is needed, astro-ptz can apply an automatic target-azimuth preference, resolve the result through a camera-specific calibration, add per-target tilt/zoom framing, and plan the current desired PTZ position. That plan can be inspected read-only, applied explicitly once, or used by the autonomous executor.
 
-Edit the untracked local configuration. `STATE_DIRECTORY` may be relative to the configuration file. State is saved as `astronomy.json` and `camera_schedule.json`; writes use an advisory lock plus fsync and atomic replacement.
+## Features
 
-## Commands
+- Rolling yesterday-through-three-days-ahead astronomy cache with atomic persistent JSON state.
+- Solar boundary extraction and a continuous chronological astronomy-only schedule.
+- Optional moonrise capture, with diagnostic rejection when it cannot be safely inserted or pointed.
+- Standard [Sunrise-Sunset.org v2](https://api.sunrise-sunset.org/v2) compatibility for solar scheduling, plus enhanced-provider moonrise-azimuth support.
+- ONVIF camera discovery, capability/profile inspection, and position reporting.
+- Persisted calibration observations and a fitted circular-pan model.
+- Read-only schedule-to-PTZ resolution and shortest circular pan transitions.
+- Independent sunrise, sunset, and moonrise tilt/zoom framing.
+- Astronomical target-azimuth preference without changing recorded astronomy data.
+- Explicit manual absolute PTZ movement and current-plan inspection.
+- Compatibility-safe pan-only manual movement and explicit all-axis movement.
+- Short-lived autonomous executor with pause/resume and a non-blocking single-instance lock.
+- One-minute systemd heartbeat with application-controlled movement and astronomy refresh cadence.
+- Offline pytest suite using fixtures, fakes, and mocks rather than a camera or network connection.
 
-```bash
-.venv/bin/astro-ptz astronomy refresh
-.venv/bin/astro-ptz astronomy show --json
-.venv/bin/astro-ptz schedule build
-.venv/bin/astro-ptz schedule show --json
-.venv/bin/astro-ptz status
-```
+## Architecture
 
-The normal test suite is offline: `.venv/bin/python -m pytest`. Representative API data, including the documented August 3, 2026 moonrise, is kept under `tests/fixtures/`.
+~~~text
+astronomy provider
+    ↓
+astronomy cache
+    ↓
+astronomy-only schedule
+    ↓
+target azimuth preference
+    ↓
+calibration
+    ↓
+PTZ framing and current planning
+    ↓
+ONVIF execution
+~~~
 
-An opt-in live refresh with the local private configuration is:
+Astronomy calculations are deliberately not performed in this repository; the configured provider remains the source of astronomical truth. The stored base schedule remains camera-independent. Target preference can constrain the automatic target used for a schedule endpoint, but it does not alter the source astronomy azimuth. Calibration maps that astronomical target to the camera's circular ONVIF pan coordinate, while framing supplies tilt and zoom. ONVIF transport is isolated from astronomy acquisition and schedule construction.
 
-```bash
-.venv/bin/astro-ptz --config config/astro_ptz.py astronomy refresh
-```
+## Astronomy providers
 
-Suggested cron entries (chain build only after a successful refresh):
+### Sunrise-Sunset.org v2
 
-```cron
-5 0,6,12,18 * * * cd /opt/astro-ptz && .venv/bin/astro-ptz astronomy refresh && .venv/bin/astro-ptz schedule build
-```
+[Sunrise-Sunset.org v2](https://api.sunrise-sunset.org/v2) is supported directly. It supplies the solar data needed for normal scheduling and provides moonrise time. Its documented response does not provide the moonrise azimuth required to point a camera at moonrise. Consequently, solar scheduling works normally, while a moonrise capture without an azimuth is skipped with a diagnostic reason. Missing lunar-position data alone does not make the astronomy cache stale.
 
-The cache window is yesterday through three days ahead. Scheduling constructs a continuous timestamp-ordered solar schedule, adds moonrise captures only when the entire configured window fits one transition, validates continuity, and persists only valid schedules.
+Please follow the provider's applicable attribution and usage requirements when using its service.
 
-Astronomy event times and all generated state metadata (`last_attempt`, `last_refresh`, `generated_at`, `previous_generated_at`, and `source_astronomy_refresh`) are serialized with the host's local UTC offset. Existing valid astronomy metadata is converted on the next astronomy-state update; existing schedule metadata is converted when the schedule is next rebuilt.
+### Enhanced compatible API
 
-## PTZ inspection and calibration
+The compatible [sun-moon-api](https://github.com/danmalone326/sun-moon-api) provider uses the same general Sunrise-Sunset-style response model and adds lunar-position data, including moonrise azimuth. That additional azimuth enables moonrise camera targeting. It is optional: an enhanced provider is not required for solar scheduling.
 
-The runtime dependency is `onvif-python` (v0.2.10 or newer), selected for its maintained Python 3 ONVIF client, built-in WSDL/service discovery, and PTZ support on Linux/Raspberry Pi. It is isolated behind `astro_ptz.ptz.OnvifPtzAdapter` so no ONVIF-library objects enter scheduling or calibration state.
+## How scheduling works
 
-Configure `CAMERA_HOST`, `CAMERA_PORT`, `CAMERA_USERNAME`, and `CAMERA_PASSWORD` only in the ignored `config/astro_ptz.py`. These read-only commands do not move the camera:
+Each astronomy day contributes four solar boundaries: arrival at the morning sunrise position, departure from it, arrival at the evening sunset position, and departure from it toward the following sunrise. The scheduler orders all boundaries by timestamp and creates capture segments at the solar positions plus transitions between them. The result is one continuous timeline across midnight; date labels are used to obtain astronomy data, while planning and execution follow timestamps.
 
-```bash
-.venv/bin/astro-ptz ptz info --json
-.venv/bin/astro-ptz ptz profiles --json
-.venv/bin/astro-ptz ptz capabilities --json
-.venv/bin/astro-ptz ptz position --json
-```
+A moonrise candidate is eligible only when its complete configured window fits within one existing transition. An accepted candidate replaces that transition with three contiguous segments:
 
-`ptz move-absolute` is the only movement command and validates every supplied coordinate against camera-reported absolute ranges before sending it:
+~~~text
+transition to moonrise
+moonrise hold
+transition onward
+~~~
 
-```bash
-.venv/bin/astro-ptz ptz move-absolute --pan 0.0 --tilt 0.0 --zoom 0.0
-```
+This preserves solar capture periods and keeps the final schedule continuous. The complete validation rules and event naming conventions are in [SPEC.md](SPEC.md).
 
-Calibration points are stored separately in `ptz_calibration.json`. After manually aiming and visually identifying the real-world azimuth, record the *current* reported ONVIF position:
+## PTZ calibration and framing
 
-```bash
-.venv/bin/astro-ptz ptz calibration-add --azimuth 123.4 --note "ridge marker"
-.venv/bin/astro-ptz ptz calibration-show --json
-.venv/bin/astro-ptz ptz calibration-remove POINT_ID
-```
+Real-world azimuth is not an ONVIF pan coordinate. Collect calibration points for recognizable directions, then fit a camera-specific circular pan model. The raw points and accepted fit are persisted separately from astronomy and schedule state. astro-ptz targets standard ONVIF PTZ behavior for portability; individual camera implementations can still vary.
 
-Points retain an ID, local-offset timestamp, observed azimuth, reported pan/tilt/zoom, note, and collection method. No interpolation or automated camera movement is performed.
+Framing is configured independently for sunrise, sunset, and moonrise target kinds. It supplies planned tilt and zoom after calibration resolves pan. The optional target preference is an automatic astronomical-targeting policy, not a physical camera limit, PTZ capability limit, calibration limit, or manual movement restriction.
 
-Calibration observations are approximate visual landmark estimates. Fit the retained raw points with a single least-squares linear model against ordinary normalized azimuth (0–360°). The fitter unwraps the circular ONVIF pan observations instead, so points on opposite sides of the pan range remain continuous without an azimuth branch seam.
+## Manual and autonomous operation
 
-```bash
-.venv/bin/astro-ptz ptz calibration-fit --json
-.venv/bin/astro-ptz ptz calibration-show --json
-.venv/bin/astro-ptz ptz resolve-azimuth 291.9 --json
-```
+Manual commands separate inspection from movement. Read-only commands can inspect state, resolve schedule endpoints, inspect the current planned target, and resolve an azimuth without moving the camera. The schedule apply-current command compares the current plan with the camera; adding --move makes movement explicit. Its default movement mode is compatibility-safe pan-only behavior that preserves current tilt and zoom. Use --axes all to send the already planned pan, tilt, and zoom in one move.
 
-The model is saved in `ptz_calibration.json` alongside the raw points. It includes slope, intercept, the camera-reported circular pan range and period, pan-unwrapping method, residual statistics, and warnings. Fitting therefore requires the camera to report its absolute pan range. Runtime resolution always wraps the raw linear pan prediction into that saved circular range. Points exceeding the default 4° residual warning remain included; a fit whose RMS exceeds the default 8° acceptance limit does not replace the previous valid model. `resolve-azimuth` uses the saved range and never contacts or moves the camera.
+executor run provides autonomous operation. Systemd invokes it once per minute, but the executor is short-lived and application configuration owns the actual movement and astronomy-refresh intervals. A run can perform at most one all-axis move, and it attempts movement before slower astronomy maintenance. Pause/resume blocks autonomous movement only; it does not prevent refresh or schedule rebuilding. The executor has a non-blocking lock, returns already_running for overlap, and never issues an automatic correction loop.
 
-## Schedule endpoint PTZ resolution
+## Production layout
 
-The stored camera schedule remains astronomy-only. Resolve it through the saved calibration model as a derived, in-memory inspection view; this neither persists a camera-specific schedule nor contacts ONVIF hardware.
+The intended production layout keeps application files and mutable state separate:
 
-```bash
-.venv/bin/astro-ptz --config config/astro_ptz.py schedule resolve-ptz --json
-.venv/bin/astro-ptz --config config/astro_ptz.py schedule resolve-ptz --segment-id SEGMENT_ID --json
-```
+~~~text
+/opt/astro-ptz
+    application and virtual environment
+    config/astro_ptz.py
 
-Each endpoint retains its astronomical position and adds a project-owned PTZ target with source kind/azimuth, raw and wrapped pan, wrap diagnostic, and calibration model metadata. The resolver validates capture and adjacent-segment continuity using circular pan equivalence. It resolves endpoints only; it does not interpolate, connect to a camera, or execute a schedule.
+/var/lib/astro-ptz
+    mutable state
+~~~
 
-## Current planned schedule state
+Development and local installs may instead use a relative state directory. For the installation procedure and service setup, see [INSTALL.md](INSTALL.md).
 
-Inspect the active persisted schedule segment and its desired endpoint/interpolated PTZ target without contacting the camera:
+## Quick start
 
-```bash
-.venv/bin/astro-ptz --config config/astro_ptz.py schedule current --json
-.venv/bin/astro-ptz --config config/astro_ptz.py schedule current --at 2026-08-14T12:00:00-07:00 --json
-```
+The typical production workflow is:
 
-Segments use half-open intervals: `start <= now < end`. Captures keep their fixed target. Transitions use the shortest signed circular displacement between their resolved wrapped endpoint pans, then wrap the intermediate result into the camera range. This handles the `-1/+1` seam without imposing a calibration-fit raw-pan branch or extra rotation. Moonrise legs and overnight transitions each choose their own shortest path. The command is a planning layer only: it does not fit calibration, query ONVIF, or move a camera.
+1. Install astro-ptz under /opt/astro-ptz.
+2. Create a private local configuration file.
+3. Configure the astronomy provider, site coordinates, and camera connection.
+4. Refresh astronomy data and build a schedule.
+5. Inspect ONVIF capabilities and current camera position.
+6. Collect calibration points and fit the calibration model.
+7. Configure framing and, if desired, automatic target preference.
+8. Inspect the current planned target.
+9. Perform an explicit manual movement test.
+10. Install and enable the systemd timer only after validating behavior.
+11. Verify executor status and use pause/resume when needed.
 
-## Explicit one-shot pan application
+See [INSTALL.md](INSTALL.md) for exact setup commands and [CLI.md](CLI.md) for the full command reference.
 
-`apply-current` is manual-only. By default it reads the camera position and compares it to the current planned pan; it does not move the camera. `--move` performs exactly one absolute move, then polls the camera for bounded completion and verifies the final circular pan error. The defaults are a 15-second timeout, a 0.25-second polling interval, and a 3-degree tolerance. A timeout reports the last observed position and returns failure; it never sends a correction move.
+## Safety
 
-```bash
-# Read-only desired-versus-actual inspection.
-.venv/bin/astro-ptz --config config/astro_ptz.py schedule apply-current --json
+Camera movement deserves deliberate testing. These command categories help make the distinction clear.
 
-# Explicit one-shot movement using actual current time.
-.venv/bin/astro-ptz --config config/astro_ptz.py schedule apply-current --move --json
+Read-only or offline commands include schedule inspection, schedule resolution, current-target planning, ptz resolve-azimuth, and persistent-state inspection. They do not contact or move the camera.
 
-# Explicit planned pan, tilt, and zoom movement.
-.venv/bin/astro-ptz --config config/astro_ptz.py schedule apply-current --move --axes all --json
+Camera-contacting but non-movement commands include PTZ info, profiles, position, and capabilities; calibration-add reads the current position; calibration-fit queries capabilities; and schedule apply-current without --move reads the actual camera position.
 
-# Send the same single move but return immediately, without final verification.
-.venv/bin/astro-ptz --config config/astro_ptz.py schedule apply-current --move --no-wait --json
-```
+Commands that can move the camera are ptz move-absolute, schedule apply-current --move, and executor run when a movement cycle is due. Manual movement is explicit. Enabling the systemd timer authorizes scheduled, autonomous movement. Camera-reported coordinate ranges are validated where applicable, and the executor does not make corrective retry moves.
 
-The command uses optional normalized ONVIF MoveStatus (`moving`, `idle`, `unknown`, or `unsupported`) as a signal, but a measured in-tolerance position is sufficient because cameras vary in their status support. `--no-wait` performs no post-move position read and reports `within_tolerance: null`. The command uses circular pan error rather than naive numeric subtraction at the `-1/+1` seam. Pan error in degrees is an approximation derived from calibration slope. During a pan-only move, the camera's currently reported tilt and zoom are reused; no tilt/zoom defaults are invented. If tilt is unavailable, movement is refused. `--move` with `--at` additionally requires `--allow-historical-time`. There is no daemon, cron movement, correction loop, or autonomous schedule execution.
+## Configuration
 
-## Target framing
+Configuration is a local Python file, normally config/astro_ptz.py, and should not be committed. It includes the astronomy API, latitude/longitude, camera connection, state directory, moonrise window, movement and refresh cadence, target preference, framing, and calibration/verification tolerances. See [CONFIGURATION.md](CONFIGURATION.md) for the settings reference and the committed example configuration for safe placeholder values.
 
-`PTZ_FRAMING` configures independent `tilt` and `zoom` policy for `sunrise`, `sunset`, and `moonrise`. Pan remains calibrated from astronomical azimuth. Schedule resolution and current planning are camera-independent: captures hold their framing and transitions linearly interpolate tilt/zoom while pan follows its circular path. Planned framing is displayed but is not yet sent by `apply-current --move`, which intentionally preserves the camera's current tilt/zoom.
+## CLI
 
-## Automatic astronomical targeting preference
+The primary command families are astronomy, schedule, ptz, executor, and status. Start with:
 
-`ASTRO_TARGET_AZIMUTH_MIN_DEGREES` and `ASTRO_TARGET_AZIMUTH_MAX_DEGREES` define an inclusive, linear (not circular) preference window for automatic astronomical targets. The flow is `true astronomical azimuth → preference → target azimuth → calibration → pan`. It does not alter cached astronomy, stored astronomical schedule positions, calibration, ONVIF capability limits, or manual PTZ movement. For example, with `0..215`, a sunset source azimuth of `287.52` resolves to target azimuth `215.0` with `azimuth_preference_applied: true`. Source and target azimuths remain visible in resolved JSON.
+~~~bash
+astro-ptz --version
+astro-ptz --help
+~~~
 
-## Executor and systemd
+Use --json where available for full diagnostic output. See [CLI.md](CLI.md) for the command reference.
 
-`executor run` is a short-lived command for a one-minute systemd heartbeat, not a daemon. `PTZ_MOVE_INTERVAL_MINUTES` (default 1) controls actual movement cadence and `ASTRONOMY_REFRESH_INTERVAL_MINUTES` (default 360) controls refresh cadence; changing either needs no systemd reload. `executor pause` creates the persistent `state/paused` marker; `executor resume` removes it. Pause blocks only executor movement, not maintenance or manual commands. The shipped service uses the explicit `astro-ptz` account; either use that account for pause/resume (`sudo -u astro-ptz ...`) or grant an operator group write access to the state directory.
+## Installation
 
-Install after manual validation: copy `deploy/systemd/*.service` and `*.timer` to `/etc/systemd/system/`, edit the `/opt/astro-ptz` paths if needed, then run `sudo systemctl daemon-reload`, `sudo systemctl enable --now astro-ptz-executor.timer`, `systemctl list-timers astro-ptz-executor.timer`, `systemctl status astro-ptz-executor.service`, and `journalctl -u astro-ptz-executor.service`. Use `.venv/bin/astro-ptz --config config/astro_ptz.py executor status|pause|resume` to inspect/control automation.
+astro-ptz targets Raspberry Pi OS and Debian-like Linux systems with Python 3.10 or newer. A dedicated astro-ptz service user is recommended for production installs under /opt/astro-ptz, with mutable state in /var/lib/astro-ptz. See [INSTALL.md](INSTALL.md) for installation, systemd deployment, updates, and removal.
 
-To disable without losing state: `sudo systemctl disable --now astro-ptz-executor.timer`. To uninstall automation only, disable it, remove both unit files, run `sudo systemctl daemon-reload`, and optionally `sudo systemctl reset-failed`; this preserves app, config, calibration, and state. Full uninstall additionally removes the application, `.venv`, private config, and state directory only if intentionally desired. Journald is used for logs; optional system-wide retention can be set in `/etc/systemd/journald.conf.d/astro-ptz.conf` with `[Journal]`, `SystemMaxUse=250M`, `SystemKeepFree=1G`, and `MaxRetentionSec=30day`, then restart `systemd-journald`. Choose values for local storage. Manual maintenance: `journalctl --rotate`, `journalctl --vacuum-size=250M`, or `journalctl --vacuum-time=30d`.
+## Development and testing
+
+Run the test suite from the project-local virtual environment:
+
+~~~bash
+.venv/bin/python -m pytest -q
+~~~
+
+Tests run offline; camera and network access are mocked or faked where appropriate. Contributors should read [AGENTS.md](AGENTS.md) and [SPEC.md](SPEC.md) before making behavior changes.
+
+## Current limitations and non-goals
+
+astro-ptz does not perform local astronomy calculations, image capture/timelapse orchestration, or weather-aware decisions. It is intentionally not a persistent Python daemon, and it has no automatic correction or retry movement loop.
+
+## Documentation
+
+- [INSTALL.md](INSTALL.md) — production installation and systemd deployment.
+- [CLI.md](CLI.md) — command reference and movement semantics.
+- [CONFIGURATION.md](CONFIGURATION.md) — local configuration settings.
+- [SPEC.md](SPEC.md) — detailed behavioral specification.
+- [AGENTS.md](AGENTS.md) — maintainer contract and development invariants.
+
+## License
+
+astro-ptz is licensed under the [MIT License](LICENSE).
