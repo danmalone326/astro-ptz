@@ -1,6 +1,7 @@
-"""Manual and cron-friendly command line interface."""
+"""Manual command line interface."""
 from __future__ import annotations
 import argparse, json, sys
+from importlib.metadata import version
 from datetime import datetime
 from .astronomy import AstronomyService
 from .config import ConfigurationError, load_config
@@ -47,7 +48,7 @@ def executor_text(action: str, value: dict) -> str:
         if key in value: lines.append(f"{key.replace('configured_', '').replace('_', ' ')}: {value[key]}")
     return "\n".join(lines)
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="astro-ptz"); root.add_argument("--config", help="Path to local Python config")
+    root = argparse.ArgumentParser(prog="astro-ptz"); root.add_argument("--config", help="Path to local Python config"); root.add_argument("--version", action="version", version=f"%(prog)s {version('astro-ptz')}")
     commands = root.add_subparsers(dest="group", required=True)
     astronomy = commands.add_parser("astronomy"); a = astronomy.add_subparsers(dest="action", required=True)
     schedule = commands.add_parser("schedule"); s = schedule.add_subparsers(dest="action", required=True)
