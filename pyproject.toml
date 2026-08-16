@@ -5,9 +5,18 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "astro-ptz"
 version = "0.1.0"
-description = "File-backed astronomy cache and PTZ planning schedule"
+description = "Astronomy-driven scheduling, calibration, and ONVIF PTZ camera control"
+authors = [
+    { name = "Dan Malone" }
+]
+readme = "README.md"
+license = {text = "MIT"}
 requires-python = ">=3.10"
 dependencies = ["onvif-python>=0.2.10"]
+classifiers = ["Development Status :: 4 - Beta", "Programming Language :: Python :: 3", "Operating System :: POSIX :: Linux"]
+
+[project.urls]
+Repository = "https://github.com/danmalone326/astro-ptz"
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]

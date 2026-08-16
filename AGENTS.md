@@ -1,466 +1,443 @@
-# astro-ptz Development Instructions
+# astro-ptz Maintainer Contract
 
-## Project purpose
+## Project status
 
-`astro-ptz` is a standalone Python application for planning and eventually controlling an ONVIF PTZ camera based on solar and lunar events.
+astro-ptz has a functional release baseline.
 
-The application runs on a Raspberry Pi and is designed to be invoked manually or from cron. It does not require a persistent daemon.
+Existing documented behavior is the compatibility baseline. Future work should be
+treated as maintenance, bug fixes, refactoring, or explicitly scoped new features.
 
-The project consumes an existing, separate Sun/Moon HTTP API. That API is not part of this repository.
+Do not treat implemented PTZ control, calibration, schedule execution, or the
+autonomous executor as future milestones.
 
-The initial implementation must reproduce the astronomy caching and camera-schedule functionality previously developed and tested in Node-RED before any PTZ control is added.
-
-## Current development scope
-
-Implement these phases first:
-
-1. Configuration loading.
-2. Astronomy API retrieval.
-3. Persistent astronomy cache.
-4. Rolling date-window management.
-5. Camera-boundary extraction.
-6. Solar-only schedule generation.
-7. Moonrise candidate evaluation.
-8. Moonrise schedule insertion.
-9. Schedule validation.
-10. Persistent camera schedule storage.
-11. Command-line entry points for manual and cron execution.
-
-Do not implement actual ONVIF camera movement until the above functionality is complete, tested, and documented.
-
-PTZ calibration tools and ONVIF control will be later phases.
-
-## Runtime environment
-
-* Target platform: Raspberry Pi OS.
-* Language: Python 3.
-* Use a project-local virtual environment named `.venv` for development.
-* Do not install project dependencies globally.
-* The application must not require Node-RED or Home Assistant.
-* The application must not require a database.
-* The application must not require a persistent service or daemon.
-* Commands must be suitable for execution manually or from cron.
-* Normal runtime must not depend on the current working directory.
-
-## Python environment
-
-When working in this repository:
-
-* Create `.venv` if it does not exist.
-* Install required dependencies into `.venv`.
-* Use `.venv/bin/python` for testing and validation.
-* Add `.venv/` to `.gitignore`.
-* Record direct runtime dependencies in an appropriate dependency file.
-* Record development/test dependencies separately if useful.
-* Do not install dependencies globally.
+The authoritative behavioral specification is `SPEC.md`. User-facing behavior is
+also documented in `README.md`, `INSTALL.md`, `CLI.md`, and `CONFIGURATION.md`.
 
 ## Architecture
 
-Keep these concerns separate:
+Preserve the separation of concerns:
 
-### Configuration
+    astronomy provider
+        ->
+    astronomy cache
+        ->
+    astronomy-only schedule
+        ->
+    astronomical target preference
+        ->
+    calibration
+        ->
+    PTZ framing/planning
+        ->
+    ONVIF execution
 
-Static user configuration, including:
+Astronomy calculations are external to this repository.
 
-* Astronomy API base URL.
-* Observer latitude.
-* Observer longitude.
-* Future camera configuration.
-* Future ONVIF connection information.
-* Moonrise capture timing parameters.
-* Cache/state paths.
+The stored base schedule must remain astronomy-only and camera-independent. Camera
+coordinates, calibration results, framing, and ONVIF transport must not be written
+back into the astronomical schedule.
 
-Use a normal Python configuration file suitable for a locally administered Raspberry Pi application.
+Astronomical target preference must preserve the true source azimuth. It changes
+the automatic target used for PTZ planning; it does not change astronomy truth.
 
-Do not place mutable runtime state in the configuration file.
+Calibration maps astronomical target azimuth to camera pan.
 
-### Astronomy API client
+Framing maps target kind (`sunrise`, `sunset`, `moonrise`) to tilt and zoom.
 
-The astronomy API is an external dependency.
+Calibration and framing are separate concerns.
 
-Initial base URL will be configurable.
+Keep ONVIF transport isolated from astronomy acquisition and schedule construction.
+Prefer portable standard ONVIF behavior over camera-specific logic.
 
-The API is compatible with Sunrise-Sunset.org API v2 and includes additional solar/lunar position fields.
+## Astronomy provider boundary
 
-The project should request a rolling date range:
+astro-ptz consumes astronomy data; it does not calculate astronomy locally.
 
-* yesterday
-* today
-* tomorrow
-* today + 2 days
-* today + 3 days
+Do not duplicate astronomy calculations from the external Sun/Moon API or add a
+local astronomy library merely to fill missing provider fields unless a future
+feature explicitly changes this architectural boundary.
 
-The API can infer timezone from latitude and longitude, so do not require a hard-coded timezone unless later functionality requires one.
+Standard Sunrise-Sunset.org v2 is a supported provider for solar scheduling.
 
-Use ISO-8601 timestamp output from the API.
+If moonrise time exists but moonrise azimuth is unavailable:
 
-### Persistent astronomy state
+- astronomy refresh must still succeed when otherwise valid;
+- missing lunar-position data must not by itself make the cache stale;
+- solar scheduling must continue;
+- moonrise capture must be skipped diagnostically.
 
-Replace the Node-RED global `astronomy` context with persistent file-backed state.
+Enhanced compatible providers may supply moonrise azimuth and enable moonrise
+targeting.
 
-The stored data should conceptually contain:
+## Schedule invariants
 
-* `days`: astronomy records keyed by `YYYY-MM-DD`
-* relative aliases or equivalent access for:
+The base schedule is a continuous chronological timeline built from astronomy
+timestamps.
 
-  * yesterday
-  * today
-  * tomorrow
-  * day after tomorrow
-  * three days ahead
-* required dates
-* missing dates
-* stale state
-* refresh-in-progress state where useful
-* last attempt time
-* last successful refresh time
-* last request URL
-* last successful request URL
-* last error
+Calendar-date labels help obtain astronomy data but must not control schedule
+execution once chronological boundaries are built.
 
-The persistent format should be human-readable JSON unless there is a strong technical reason to choose otherwise.
+Capture and transition segments must remain time-contiguous and position-continuous.
 
-Runtime state files must use safe locking so concurrent cron/manual invocations cannot corrupt them.
+A qualifying moonrise capture may split one transition into:
 
-File updates should be atomic: write to a temporary file and replace the destination only after the new content has been completely written and flushed.
+1. transition to moonrise;
+2. moonrise capture;
+3. transition onward.
 
-A failed API refresh must not destroy previously valid cached astronomy data.
+The complete configured moonrise window must fit inside one transition before it
+is inserted.
 
-Relative-date aliases must be recomputed from already cached date records even when a refresh fails.
+Validate a newly generated schedule before replacing the previous valid schedule.
+A failed build or validation must not destroy a previously valid schedule.
 
-Keep only the rolling date window from yesterday through three days ahead unless a later requirement changes this.
+## Calibration and PTZ planning
 
-### Camera boundary extraction
+Calibration observations are camera-specific persistent state and remain separate
+from astronomy and schedule state.
 
-From every available astronomy day, extract these solar planning boundaries:
+Do not assume astronomical azimuth is directly equal to an ONVIF pan coordinate.
 
-* Morning blue-hour begin:
+Preserve raw calibration observations when fitting a model.
 
-  * camera must have arrived at the sunrise position.
-* Morning golden-hour end:
+A rejected calibration fit must not replace a previously accepted valid model.
 
-  * begin transition away from sunrise position.
-* Evening golden-hour begin:
+Schedule-to-PTZ resolution is derived state. It must not mutate the stored
+astronomy schedule.
 
-  * camera must have arrived at sunset position.
-* Evening blue-hour end:
+Read-only planning and resolution commands must not gain hidden ONVIF side effects.
 
-  * begin transition away from sunset position toward the next sunrise position.
+Automatic target-azimuth preference is:
 
-Each boundary must include:
+    source astronomy azimuth
+        ->
+    configured preferred target interval
+        ->
+    calibration
+        ->
+    camera pan
 
-* event timestamp
-* epoch timestamp or equivalent sortable instant
-* event type
-* position kind (`sunrise` or `sunset`)
-* azimuth
-* source astronomy date
+The preference is not:
 
-Combine boundaries from all cached days and sort them globally by timestamp.
+- a physical camera limit;
+- an ONVIF capability limit;
+- a calibration validity range;
+- a restriction on manual PTZ movement.
 
-Do not organize schedule construction around calendar-day boundaries after the events have been extracted. Timestamps determine ordering.
+## Circular pan behavior
 
-### Base camera schedule
+Camera pan is circular.
 
-Build base segments between every pair of adjacent solar boundaries.
+Transition planning must use the shortest signed circular path between resolved
+endpoint pan positions.
 
-Each segment must contain at least:
+Seam crossings are normal and must not produce large artificial movements.
 
-* stable ID
-* type
-* purpose
-* start time
-* start epoch timestamp
-* end time
-* end epoch timestamp
-* start position
-* end position
-* source start boundary
-* source end boundary
+Each transition leg, including moonrise-created legs and cross-midnight
+transitions, determines its circular path independently.
 
-Positions initially contain:
+Do not allow calibration's unwrapped fitting branch to dictate runtime travel
+direction.
 
-* position kind
-* astronomical azimuth
+## Framing
 
-Actual PTZ coordinates will be added later.
+`PTZ_FRAMING` supplies tilt and zoom independently for:
 
-Use one unified segment representation for both fixed captures and transitions.
+- sunrise;
+- sunset;
+- moonrise.
 
-A fixed-position capture has the same start and end position.
+Captures hold fixed framing.
 
-A transition has different start and end positions.
+Transitions interpolate tilt and zoom between endpoint framing.
 
-The resulting schedule must work naturally across midnight.
+Framing is separate from pan calibration.
 
-### Moonrise candidate logic
+## Manual movement
 
-For each available moonrise:
+Manual movement must remain explicit.
 
-* Candidate start = moonrise time minus 5 minutes.
-* Candidate end = moonrise time plus 20 minutes.
+Read-only commands must never move the camera.
 
-These offsets must eventually be configuration values rather than unexplained constants.
+`schedule apply-current` without `--move` may read camera position but must not
+move it.
 
-A moonrise may be inserted only when:
+`schedule apply-current --move` defaults to compatibility-safe pan-only behavior.
 
-* moonrise exists
-* moonrise azimuth exists
-* the complete candidate window fits within one existing transition segment
+`--axes all` explicitly requests planned pan, tilt, and zoom in one AbsoluteMove.
 
-Do not allow a moonrise capture window to overlap a fixed solar capture segment.
+`ptz move-absolute` is a direct explicit camera-coordinate command and does not
+apply schedule or calibration logic automatically.
 
-Camera reachable-azimuth validation will be added when camera calibration is implemented.
+Movement verification is bounded. Do not add an automatic correction loop unless
+a future feature explicitly changes that behavior.
 
-Keep accepted and rejected moonrise candidate information for diagnostics, including the reason for rejection.
+Movement tolerances are verification tolerances, not movement deadbands.
 
-### Moonrise insertion
+## Autonomous executor
 
-When an accepted moonrise is contained within a transition, replace that transition with three segments:
+The executor is a short-lived process, not a persistent Python daemon.
 
-1. Transition from the original start position to moonrise position.
-2. Moonrise capture segment.
-3. Transition from moonrise position to the original destination.
+Systemd provides a one-minute heartbeat. Application configuration owns actual:
 
-Use the same ID and purpose naming convention as ordinary schedule segments.
+- PTZ movement cadence;
+- astronomy-refresh cadence.
 
-For example:
+Do not move cadence policy into the systemd timer.
 
-* `evening_blue_end_to_moonrise_capture_start`
-* `moonrise_capture_start_to_moonrise_capture_end`
-* `moonrise_capture_end_to_morning_blue_begin`
+The executor single-instance lock is non-blocking.
 
-The final schedule remains one chronological list of segments.
+If another executor instance already holds the lock, return `already_running`
+without performing camera movement or astronomy maintenance.
 
-### Schedule validation
+One executor invocation may issue at most one AbsoluteMove.
 
-Before storing a generated schedule, validate at least:
+When movement is due, movement occurs before potentially slow astronomy
+maintenance.
 
-* schedule is not empty
-* all timestamps are valid
-* every segment ends after it starts
-* segments are globally ordered
-* adjacent segments have no time gap or overlap
-* previous segment end position equals next segment start position
-* all required position azimuths are numeric
-* no unexpected overlapping segments exist
+If movement is not due, the executor must not contact the camera merely to inspect
+position.
 
-Do not replace the last known valid stored schedule with an invalid newly generated schedule.
+Astronomy maintenance must still be evaluated when movement is not due.
 
-### Persistent camera schedule
+`last_move_cycle` is distinct from `last_move_attempt`.
 
-Replace Node-RED global `camera_schedule` with persistent file-backed state.
+A due cycle with:
+- successful movement;
+- failed movement; or
+- no active schedule segment
 
-Store:
+advances the movement cycle according to current documented behavior.
 
-* generated schedule segments
-* generation timestamp
-* astronomy refresh timestamp used as input
-* astronomy request URL or provenance information
-* first segment start
-* last segment end
-* segment count
-* evaluated moonrise candidates
-* validation result
-* previous generation information where useful
-* last error
+A paused cycle does not advance movement cadence.
 
-Use the same safe locking and atomic-write requirements as astronomy state.
+Do not create retry storms by repeating a failed movement every one-minute
+heartbeat.
 
-## Timestamp handling
+Missing, malformed, stale, incomplete, or due astronomy state may cause an
+astronomy refresh according to current executor semantics.
 
-Use timezone-aware datetimes only.
+A successful required astronomy refresh is followed by schedule rebuilding.
 
-Use epoch timestamps or timezone-aware `datetime` objects internally for comparisons and ordering.
+The executor has no autonomous correction loop.
 
-Preserve local ISO-8601 offsets from astronomy data where practical for human readability.
+## Pause and resume
 
-Do not rely on lexical comparison of timestamp strings.
+Pause is persistent state.
 
-There is a known future cleanup item:
+Pause blocks autonomous movement only.
 
-Normalize generated metadata timestamps such as `generated_at`, `previous_generated_at`, and `source_astronomy_refresh` into readable local-offset ISO-8601 form while preserving epoch/aware-datetime values for comparisons.
+It must not disable:
+- manual commands;
+- astronomy refresh;
+- schedule rebuilding;
+- other maintenance operations.
 
-Do not prioritize that cleanup over functional migration.
+Resume permits the next due autonomous movement cycle to run.
 
-## Command-line design
+Production pause/resume may be performed as the `astro-ptz` service account.
 
-Use one primary executable/module with subcommands rather than unrelated scripts where practical.
+Do not assume the interactive administrator and systemd service account are the
+same Unix user.
 
-The CLI should eventually support operations conceptually similar to:
+## Persistent state
 
-```text
-astro-ptz astronomy refresh
-astro-ptz astronomy show
-astro-ptz schedule build
-astro-ptz schedule show
-astro-ptz status
-```
+Persistent state must remain safe for multiple short-lived processes.
 
-Exact command names may be improved during implementation.
+Use the existing state abstraction rather than introducing one-off file handling.
 
-Commands must return meaningful process exit codes suitable for cron.
+Preserve:
+- advisory locking;
+- bounded acquisition where applicable;
+- temporary-file writes;
+- flushing/fsync where appropriate;
+- atomic replacement;
+- preservation of valid existing state on failed writes;
+- clear handling of malformed JSON.
 
-Failures should be logged to stderr.
+Do not silently discard or reset corrupted state.
 
-Machine-readable output should be available where useful.
+The executor-run single-instance lock is intentionally different from normal
+bounded persistent-state locks: it is non-blocking.
 
-## Logging
+## Production deployment
 
-Use Python's standard `logging` package.
+The documented production layout is:
 
-Support useful logging for cron execution.
+    /opt/astro-ptz
+        application
+        virtual environment
+        private configuration
 
-Normal successful cron runs should not produce unnecessary noise.
+    /var/lib/astro-ptz
+        mutable persistent state
 
-Errors should include enough context for troubleshooting but must not expose secrets.
+The shipped production systemd service runs as:
 
-## File locking and atomic updates
+    User=astro-ptz
 
-Persistent state will potentially be accessed by:
+Do not change the default production service to root.
 
-* cron invocations
-* manual invocations
-* future PTZ-control commands
+Relative `STATE_DIRECTORY` values remain supported for development and local use.
 
-Implement a small reusable state-storage layer.
+Do not hard-code production paths into runtime logic where configuration already
+provides the path.
 
-Requirements:
+## Privacy and repository hygiene
 
-* advisory file locking appropriate for Linux/Raspberry Pi OS
-* bounded lock acquisition or clear failure behavior
-* atomic file replacement
-* JSON validation on read
-* graceful recovery from missing state files
-* never silently replace valid state with malformed data
+Never commit:
 
-Prefer standard-library mechanisms when reasonable.
+- camera passwords;
+- private camera addresses;
+- private astronomy endpoints;
+- private site coordinates;
+- private deployment-specific configuration;
+- real calibration values that are intended to remain private.
 
-## ONVIF/PTZ phase
+Use safe placeholders in examples, fixtures, and documentation.
 
-The astronomy-cache and schedule-generation migration milestone is complete.
-
-The next development phase is ONVIF/PTZ integration and calibration.
-
-Preserve architectural separation between:
-
-- astronomy data acquisition
-- schedule generation
-- camera/PTZ communication
-- camera calibration
-- schedule execution
-
-Initial PTZ work should focus on capability discovery, position inspection,
-calibration infrastructure, and test tooling.
-
-Do not implement autonomous schedule execution or unattended camera movement
-until ONVIF behavior and calibration have been tested and documented.
-
-Use a maintained Python ONVIF library rather than implementing the ONVIF
-protocol directly unless there is a demonstrated compatibility reason not to.
-
-The initial test camera is a Sunba P636 V2, but camera-facing abstractions
-should remain portable to standard ONVIF PTZ cameras.
-
-Do not assume astronomical azimuth maps directly or linearly to ONVIF pan
-coordinates. Calibration is required.
+Check `.gitignore` and repository changes before handoff when work touches config,
+state, credentials, or generated files.
 
 ## Testing
 
-Use `pytest`.
+Tests must run offline by default.
 
-Tests must run without:
+Unit and regression tests must not require:
 
-* Home Assistant
-* Node-RED
-* Apache
-* the physical camera
-* Internet access, except explicitly opt-in integration tests
+- Internet access;
+- a live camera;
+- Node-RED;
+- Home Assistant;
+- Apache;
+- systemd.
 
-Use fixtures containing representative astronomy API responses.
+Use fixtures, fakes, and mocks for external systems.
 
-Tests must cover:
+Do not perform live camera movement, network access, or systemd changes during a
+coding task unless the task explicitly requests live validation.
 
-* five-day rolling date calculation
-* API success
-* API failure while preserving cache
-* relative aliases/date lookup after midnight
-* stale/missing-date behavior
-* solar boundary extraction
-* chronological sorting across midnight
-* base capture segments
-* base transition segments
-* moonrise candidate inclusion
-* moonrise rejection when the window crosses a fixed capture
-* splitting a transition around moonrise
-* cross-midnight moonrise transitions
-* schedule continuity
-* schedule validation failures
-* state-file locking
-* atomic state updates
-* corrupted/missing state-file handling
+When fixing a bug, add a regression test when practical.
 
-Keep astronomy calculations out of this repository when they belong to the external Sun/Moon API.
+Existing tests encode compatibility behavior and should not be weakened merely to
+make a change pass.
 
-## Engineering requirements
+## Bug-fix workflow
 
-* Use type hints.
-* Prefer `pathlib.Path`.
-* Use timezone-aware datetime handling.
-* Use dataclasses or similarly explicit domain models where they improve clarity.
-* Separate HTTP transport, persistence, schedule logic, configuration, CLI, and future PTZ code.
-* Validate all external input.
-* Do not shell out with unsanitized values.
-* Do not embed credentials in source control.
-* Do not duplicate the Sun/Moon API's astronomy calculations.
-* Keep functions deterministic where possible.
-* Favor testable pure functions for schedule generation.
-* Avoid hidden global mutable Python state.
-* Persistent state files are the equivalent of the former Node-RED global context.
+For a bug fix:
 
-## Initial repository organization
+1. inspect the relevant implementation, tests, and specification;
+2. reproduce or characterize the problem;
+3. add a regression test when practical;
+4. make the smallest safe change;
+5. run focused tests;
+6. run the full suite;
+7. update documentation if externally visible behavior changed.
 
-A reasonable initial organization is:
+Do not mix unrelated refactoring or feature work into a bug fix.
 
-```text
-astro-ptz/
-├── AGENTS.md
-├── README.md
-├── pyproject.toml
-├── .gitignore
-├── config/
-│   └── astro_ptz.example.py
-├── src/
-│   └── astro_ptz/
-│       ├── __init__.py
-│       ├── cli.py
-│       ├── config.py
-│       ├── models.py
-│       ├── astronomy_client.py
-│       ├── state.py
-│       ├── boundaries.py
-│       ├── schedule.py
-│       ├── validation.py
-│       └── ptz/
-│           └── __init__.py
-└── tests/
-```
+## Maintenance and refactoring workflow
 
-Codex may improve this structure if it has a clear reason, but must preserve separation of concerns.
+For maintenance or refactoring:
+
+1. identify the affected architectural layer;
+2. preserve existing behavior;
+3. preserve public interfaces unless change is explicitly required;
+4. keep architectural boundaries intact;
+5. compare tests before and after;
+6. avoid opportunistic feature additions;
+7. update documentation if structure or maintenance instructions change.
+
+## New-feature workflow
+
+For a new feature:
+
+1. identify which architectural layer owns the behavior;
+2. define intended semantics in `SPEC.md` before or alongside implementation;
+3. identify compatibility and persistence implications;
+4. preserve unrelated existing invariants;
+5. add focused tests;
+6. run the complete offline test suite;
+7. update all affected user documentation.
+
+Depending on the feature, review:
+
+- `README.md`
+- `INSTALL.md`
+- `CLI.md`
+- `CONFIGURATION.md`
+- `SPEC.md`
+- example configuration
+- systemd units
+
+Do not silently introduce public behavior that exists only in source code and not
+in the documentation.
+
+## CLI and configuration changes
+
+When changing CLI behavior, inspect both:
+
+    src/astro_ptz/cli.py
+    CLI.md
+
+Keep command names, options, side effects, and exit-status documentation aligned.
+
+When changing configuration, inspect:
+
+    config/astro_ptz.example.py
+    src/astro_ptz/config.py
+    CONFIGURATION.md
+
+Requiredness, defaults, units, validation, and path behavior must agree.
+
+Read-only CLI commands must remain read-only unless a behavior change is explicitly
+designed and documented.
 
 ## Development process
 
-For substantial work:
+Before substantial work:
 
-1. Read this entire `AGENTS.md`.
-2. Inspect the repository before changing it.
-3. Present a short implementation plan.
-4. Implement in small, coherent steps.
-5. Add or update tests with each behavior change.
-6. Run tests before declaring work complete.
-7. Do not silently change documented schedule semantics.
-8. Report uncertainties rather than guessing.
+1. inspect the relevant code;
+2. inspect `SPEC.md`;
+3. inspect existing tests;
+4. inspect affected public documentation;
+5. present a short implementation plan.
 
-The initial milestone is complete when the Python application can fetch/cache astronomy data and generate the same conceptual multi-day camera schedule that the existing Node-RED implementation produces.
+Prefer small, coherent changes over broad rewrites.
 
-Actual camera control is a separate milestone.
+Do not silently change documented semantics.
+
+If current behavior is unclear, inspect the implementation and tests rather than
+guessing.
+
+If implementation and documentation disagree, identify the conflict explicitly
+before choosing which behavior to change.
+
+Use the project `.venv`. Do not install project dependencies globally.
+
+## Validation before handoff
+
+For code changes, normally run:
+
+```bash
+.venv/bin/python -m pytest -q
+.venv/bin/python -m compileall -q src
+git diff --check
+```
+
+For documentation-only changes, at minimum run:
+
+```bash
+git diff --check
+```
+
+Run relevant safe CLI help/version checks when CLI or packaging metadata changes.
+
+Before handoff, report:
+
+- files changed;
+- behavioral changes, if any;
+- tests/validation run;
+- anything intentionally left unresolved.
+
+Do not commit automatically unless explicitly requested.
