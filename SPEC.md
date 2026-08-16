@@ -2,18 +2,14 @@
 
 ## 1. Purpose
 
-`astro-ptz` is a standalone Python application that builds and maintains a chronological PTZ camera schedule based on solar and lunar events.
+`astro-ptz` is a standalone Python application that builds and maintains a chronological PTZ camera schedule based on solar and lunar events, resolves astronomical targets through camera calibration, and can apply those targets through ONVIF.
 
-The initial milestone is a migration of an already-working Node-RED prototype into Python.
-
-The initial milestone does **not** control a camera.
-
-The Python implementation must first reproduce the proven behavior of these former Node-RED components:
+The project originated as a migration of an already-working Node-RED prototype into Python. Its astronomy-cache and schedule behavior continues to preserve the proven behavior of these former Node-RED components:
 
 1. Astronomy Data flow
 2. Camera Schedule flow
 
-Actual ONVIF PTZ control and camera calibration are future milestones.
+ONVIF PTZ control and calibration are implemented as separate layers over the camera-independent astronomy schedule.
 
 ---
 
@@ -61,6 +57,9 @@ MOONRISE_BEFORE_MINUTES = 5
 MOONRISE_AFTER_MINUTES = 20
 
 STATE_DIRECTORY = "..."
+
+# Camera/ONVIF, calibration/framing, autonomous cadence, and astronomical
+# targeting-preference settings are also configured here.
 ```
 
 The exact configuration structure may be improved, but it must remain simple and appropriate for a locally administered Raspberry Pi application.
@@ -69,7 +68,7 @@ Do not store runtime state in the configuration file.
 
 Do not put secrets in version-controlled example configuration.
 
-Future camera and ONVIF configuration should be anticipated but does not need to be implemented in the initial milestone.
+Camera/ONVIF connection, calibration, framing, executor cadence, and astronomical targeting-preference settings are configuration concerns and remain separate from mutable state.
 
 ---
 
@@ -238,7 +237,7 @@ The cached data remains usable even though the newest date is unavailable.
 
 Astronomical data for a fixed date does not become invalid merely because time passes.
 
-For the initial implementation:
+For the current implementation:
 
 ```text
 stale = one or more required dates are missing
@@ -699,7 +698,7 @@ This prevents Moon capture from interfering with fixed sunrise or sunset capture
 
 ---
 
-# 19. Future Moonrise Eligibility Rules
+# 19. Additional Moonrise Eligibility Rules
 
 Do not implement these unless needed for clean architecture, but leave room for them:
 
@@ -711,7 +710,7 @@ Do not implement these unless needed for clean architecture, but leave room for 
 * moon illumination threshold
 * weather/cloud conditions
 
-The initial migration should reproduce the already-tested rule: the full Moon window must fit inside one transition.
+The current rule is that the full Moon window must fit inside one transition.
 
 ---
 
@@ -847,7 +846,7 @@ Keep this naming style consistent with unsplit segments.
 
 Process Moon candidates chronologically.
 
-The initial five-day cache may contain several Moon events.
+The five-day cache may contain several Moon events.
 
 Each accepted Moon candidate modifies its containing transition.
 
@@ -886,7 +885,7 @@ Internally, absolute instants may be UTC or timezone-aware Python datetime value
 
 Always compare actual instants, never timestamp strings.
 
-A known future cleanup item exists for generated metadata timestamps such as:
+Generated metadata timestamps such as:
 
 ```text
 generated_at
@@ -894,7 +893,7 @@ previous_generated_at
 source_astronomy_refresh
 ```
 
-These may initially be UTC `Z` strings and can later be normalized to local offset format.
+use local-offset ISO-8601 representation where human-readable metadata is stored. Epoch values and timezone-aware datetime values remain appropriate for comparison and ordering.
 
 ---
 
@@ -984,10 +983,9 @@ Both astronomy state and camera-schedule state must be safe against concurrent p
 Potential writers/readers include:
 
 ```text
-cron astronomy refresh
-cron schedule rebuild
 manual CLI execution
-future PTZ execution
+manual maintenance invocation
+short-lived executor invocation
 ```
 
 Requirements:
@@ -1074,20 +1072,18 @@ last errors
 
 ---
 
-# 28. Cron Usage
+# 28. Manual and Maintenance Invocation
 
 No daemon is required.
 
-The application should be designed for commands such as:
+Manual or externally scheduled maintenance may invoke commands such as:
 
-```cron
-5 0 * * * /opt/astro-ptz/.venv/bin/astro-ptz astronomy refresh
-5 6 * * * /opt/astro-ptz/.venv/bin/astro-ptz astronomy refresh
-5 12 * * * /opt/astro-ptz/.venv/bin/astro-ptz astronomy refresh
-5 18 * * * /opt/astro-ptz/.venv/bin/astro-ptz astronomy refresh
+```text
+astro-ptz astronomy refresh
+astro-ptz schedule build
 ```
 
-The exact production paths will be documented later.
+Autonomous camera execution uses a one-minute systemd timer heartbeat that invokes the short-lived executor; application configuration, not cron or the timer interval, owns movement and astronomy-refresh cadence.
 
 A successful astronomy refresh should preferably also rebuild the camera schedule automatically, or provide a clearly documented way to chain the commands.
 
@@ -1097,7 +1093,7 @@ The state-storage locking and atomic replacement requirements exist specifically
 
 ---
 
-# 29. Initial Scheduling Data Flow
+# 29. Scheduling Data Flow
 
 The Python architecture should conceptually implement:
 
@@ -1162,9 +1158,9 @@ No special midnight handling should be necessary in schedule execution.
 
 ---
 
-# 31. Initial PTZ Position Representation
+# 31. Schedule Position Representation
 
-For the migration milestone, positions contain astronomical information rather than actual camera coordinates.
+Stored base schedule positions contain astronomical information rather than actual camera coordinates.
 
 Example:
 
@@ -1184,17 +1180,15 @@ or:
 }
 ```
 
-Do not invent ONVIF pan/tilt coordinates during this milestone.
-
-Future calibration will convert astronomical target positions into physical camera PTZ coordinates.
+Do not invent ONVIF pan/tilt coordinates in the stored base schedule. The implemented calibration and PTZ-resolution layers convert astronomical target positions into physical camera PTZ coordinates without mutating that schedule.
 
 ---
 
-# 32. Future PTZ Architecture
+# 32. PTZ Architecture
 
-The future camera-control layer must remain separate from schedule generation.
+The camera-control layer remains separate from schedule generation.
 
-Anticipated model:
+Implemented model:
 
 ```text
 schedule target
@@ -1215,7 +1209,7 @@ ONVIF adapter
 camera
 ```
 
-Initial test camera:
+Reference test camera:
 
 ```text
 Sunba P636 V2
@@ -1227,9 +1221,9 @@ Do not add Sunba-specific behavior to astronomy or scheduling modules.
 
 ---
 
-# 33. Future Calibration
+# 33. Calibration
 
-The relationship between real-world azimuth and ONVIF absolute pan position is not yet known.
+The relationship between real-world azimuth and ONVIF absolute pan position is established per camera by persisted calibration observations and a fitted model.
 
 Expect multiple calibration points, conceptually:
 
@@ -1239,16 +1233,16 @@ azimuth -> camera pan coordinate
 
 Do not assume the mapping is linear.
 
-Future tooling may include commands to:
+Calibration tooling includes commands to:
 
 * query current PTZ position
 * move camera manually
 * record calibration point
 * list calibration points
-* interpolate target positions
+* resolve target positions
 * test calculated pointing
 
-This is explicitly outside the initial migration milestone.
+The resulting calibration remains camera-specific and logically separate from astronomy and schedule state.
 
 ---
 
@@ -1350,13 +1344,13 @@ The external API has already been compared against Sunrise-Sunset.org and found 
 
 A future task remains to perform broader cross-date accuracy testing and tune strict Sunrise-Sunset.org compatibility if desired.
 
-That is not part of this migration milestone.
+This remains a future accuracy-tuning task rather than a prerequisite for the current release baseline.
 
 ---
 
-# 37. Initial Milestone Acceptance Criteria
+# 37. Historical Migration Acceptance Criteria
 
-The initial migration milestone is complete when all of the following are true:
+The following historical migration acceptance criteria are retained for regression and project history. They do not limit the current PTZ and executor behavior specified below:
 
 * project installs into `.venv`
 * CLI runs without Node-RED
@@ -1384,33 +1378,29 @@ The initial migration milestone is complete when all of the following are true:
 * concurrent access is protected by locking
 * writes are atomic
 * tests run offline
-* README explains development and cron usage
-* no actual camera movement has yet been implemented
+* README explains development and maintenance invocation
+* explicit manual and executor camera movement is tested separately from offline scheduling tests
 
 
-## Current milestone: PTZ discovery and calibration foundation
+## Current release baseline: PTZ, calibration, and executor
 
-The astronomy-cache and schedule-generation migration milestone is complete.
+The current release includes astronomy caching and schedule generation, ONVIF/PTZ calibration and movement infrastructure, and short-lived autonomous executor orchestration.
 
-The current milestone is to add ONVIF/PTZ discovery and calibration infrastructure without implementing autonomous schedule execution.
+Implemented capabilities and invariants:
 
-Goals:
+1. Integrate a maintained Python ONVIF client library.
+2. Discover and report camera ONVIF/PTZ capabilities and current PTZ position.
+3. Discover supported pan, tilt, and zoom coordinate ranges where available.
+4. Keep camera-facing behavior behind a camera-independent PTZ abstraction.
+5. Persist calibration data separately and provide CLI tools for inspecting the camera and collecting calibration data.
+6. Cover camera-facing behavior with mocked ONVIF unit tests.
+7. Keep all camera credentials, addresses, and device-specific private values out of committed files.
 
-1. Select and integrate a maintained Python ONVIF client library.
-2. Discover camera ONVIF/PTZ capabilities.
-3. Read and report current PTZ position.
-4. Discover supported pan, tilt, and zoom coordinate ranges where available.
-5. Define a camera-independent PTZ abstraction.
-6. Define persistent calibration data structures.
-7. Provide CLI tools for inspecting the camera and collecting calibration data.
-8. Add unit tests using mocked ONVIF responses.
-9. Keep all camera credentials, addresses, and device-specific private values out of committed files.
-
-The initial test camera is a Sunba P636 V2, but the implementation should remain portable to standard ONVIF PTZ cameras.
+The reference test camera is a Sunba P636 V2, but the implementation should remain portable to standard ONVIF PTZ cameras.
 
 Calibration is required. Do not assume that astronomical azimuth maps directly or linearly to the camera's ONVIF pan coordinate.
 
-This milestone may include explicit manual PTZ movement commands for calibration and testing, but it must not include autonomous or unattended schedule-driven camera movement.
+Manual movement remains explicit; the executor is the supported autonomous movement path.
 
 Any camera movement command must be clearly explicit in the CLI and must not be invoked as a side effect of read-only inspection commands.
 
@@ -1424,19 +1414,19 @@ Calibration observations are approximate visual landmark measurements. Preserve 
 
 Persist the accepted model with its slope, intercept, pan range/period, pan-unwrapping method, residual statistics, timestamp, status, and warning summary in the separate calibration state file. Keep raw points intact. Warn about residual outliers; a fit exceeding the configured RMS acceptance threshold must not replace a previously valid model.
 
-Provide explicit fitting and read-only azimuth-resolution commands. Resolution normalizes physical azimuth to the 0–360° circle, calculates raw pan, then wraps it into the saved reported camera pan range. It must never move the camera. Schedule execution remains a later milestone.
+Provide explicit fitting and read-only azimuth-resolution commands. Resolution normalizes physical azimuth to the 0–360° circle, calculates raw pan, then wraps it into the saved reported camera pan range. It must never move the camera. Schedule execution consumes this resolution through separately explicit planning and movement paths.
 
 ## Schedule-to-PTZ target resolution
 
 Keep stored schedule segments camera-independent and expressed as astronomical positions. A separate read-only resolution layer may derive start/end PTZ targets using the persisted calibration model. The derived view must retain source kind/azimuth, resolved pan, raw-pan/wrap diagnostics, and calibration model provenance without mutating or persisting the base schedule.
 
-Schedule target resolution must not fit calibration, query ONVIF, or move a camera. It validates that every endpoint resolves and that captures, adjacent segments, moonrise splits, and cross-midnight transitions remain continuous, comparing pan values with circular equivalence. Actual movement, interpolation, and schedule execution remain future work.
+Schedule target resolution must not fit calibration, query ONVIF, or move a camera. It validates endpoint continuity; current planning/execution consume this derived result separately.
 
 ## Current schedule state and desired target
 
 A pure, read-only planning layer may select the active persisted segment for a timezone-aware evaluation instant using `start_timestamp <= now < end_timestamp`. It must report no active segment before the schedule begins or after it ends. For captures, the desired pan is the fixed resolved target. For transitions, interpolate the resolved endpoint raw-pan values by timestamp progress, then wrap the interpolated value into the persisted circular camera pan range. Do not interpolate wrapped endpoint pan values directly and do not invent an independent shortest-path rule.
 
-This layer may expose a CLI inspection command with an explicit offset-aware evaluation timestamp. It must not persist current state, fit calibration, instantiate ONVIF transport, query the camera, or move it. Actual execution remains future work.
+This layer exposes a read-only CLI inspection command; it does not persist current state, fit calibration, instantiate ONVIF transport, query the camera, or move it.
 
 ## Shortest circular transition paths
 
@@ -1450,11 +1440,11 @@ An explicit manual command may bridge the current-state planner to the ONVIF ada
 
 `--no-wait` is an explicit fast-return movement option. It sends the same one move but performs no post-move polling or final verification, and reports `within_tolerance` as null. It must reuse planner output and the existing ONVIF movement primitive rather than duplicating schedule/calibration logic.
 
-Pan-only movement must preserve currently reported tilt and zoom and refuse to move if required current coordinates are unavailable. Validation and error reporting use the saved circular pan range. A supplied historical evaluation timestamp must require an additional movement override. No correction loop, daemon, cron-driven movement, or autonomous schedule execution is permitted.
+Pan-only movement preserves current tilt/zoom; `--axes all` explicitly commands planned pan/tilt/zoom. Validation uses camera ranges and bounded verification; historical overrides remain required. No correction loop or Python daemon exists.
 
 ## Target-type tilt and zoom framing
 
-Static `PTZ_FRAMING` policy provides finite numeric tilt and zoom values for each required kind: `sunrise`, `sunset`, and `moonrise`. It is separate from calibration: calibration maps azimuth to pan, while framing maps target kind to tilt/zoom. Derived schedule endpoints include all three coordinates without mutating the stored astronomy schedule. Captures hold identical framing at both endpoints; transitions linearly interpolate tilt and zoom, including each moonrise leg independently. Planning remains offline and camera-independent. Explicit one-shot movement remains deliberately pan-only and preserves the camera's current tilt/zoom until a later three-axis movement milestone.
+Static `PTZ_FRAMING` policy provides finite numeric tilt and zoom values for each required kind: `sunrise`, `sunset`, and `moonrise`. It is separate from calibration: calibration maps azimuth to pan, while framing maps target kind to tilt/zoom. Derived schedule endpoints include all three coordinates without mutating the stored astronomy schedule. Captures hold identical framing at both endpoints; transitions linearly interpolate tilt and zoom, including each moonrise leg independently. Planning remains offline and camera-independent. Explicit one-shot movement defaults to compatibility-safe pan-only behavior, while `--axes all` and the autonomous executor use the planned tilt and zoom as well.
 
 ## Automatic astronomical targeting preference
 
@@ -1462,25 +1452,25 @@ Static `PTZ_FRAMING` policy provides finite numeric tilt and zoom values for eac
 
 ## Explicit manual three-axis movement
 
-`schedule apply-current --move` remains compatibility-safe pan-only movement and is equivalent to `--axes pan`: it commands planned pan with the camera's current tilt and zoom. `--axes all` is the explicit opt-in for one AbsoluteMove containing the already-planned pan, tilt, and zoom. Live movement validates every commanded axis against ONVIF-reported ranges without clamping. Waited verification uses circular pan tolerance plus configured linear tilt and zoom tolerances for all-axis moves; pan-only verification remains pan-only. `--no-wait` still performs one move and no post-move verification. No correction movement or autonomous execution is introduced.
+`schedule apply-current --move` remains compatibility-safe pan-only movement and is equivalent to `--axes pan`: it commands planned pan with the camera's current tilt and zoom. `--axes all` is the explicit opt-in for one AbsoluteMove containing the already-planned pan, tilt, and zoom. Live movement validates every commanded axis against ONVIF-reported ranges without clamping. Waited verification uses circular pan tolerance plus configured linear tilt and zoom tolerances for all-axis moves; pan-only verification remains pan-only. `--no-wait` still performs one move and no post-move verification. No correction movement is issued; the executor uses the existing all-axis movement path and has no autonomous correction loop.
 
 ## Short-lived autonomous executor
 
-`executor run` is timer-invoked and exits after one run; it is not a daemon. It holds a non-blocking application lock over one all-axis move (unless a persistent pause marker is present), then due astronomy maintenance and schedule rebuilding, and persists status. A second run exits as `already_running` without camera or maintenance access. Astronomy is due when missing, stale, incomplete, malformed, or older than the configured refresh interval. Pause blocks only autonomous movement.
+`executor run` is a short-lived, one-minute-systemd-heartbeat invocation, not a daemon. Application minute intervals control movement and refresh with a five-second early tolerance. It has a non-blocking lock, performs at most one all-axis move before maintenance, persists status, and returns `already_running` on overlap without doing work. `last_move_cycle` is separate from attempts; failed and no-active-segment due cycles advance it, while paused cycles do not. Not-due cycles avoid camera access but still check maintenance. Pause blocks autonomous movement only. Missing, malformed, stale, incomplete, or due astronomy refreshes; successful refresh rebuilds schedule. The executor has no autonomous correction loop.
+
+## Standard Sunrise-Sunset.org v2 compatibility
+
+Standard v2 supports solar scheduling. Missing lunar position/moonrise azimuth does not make state stale; moonrise capture is skipped diagnostically. Enhanced compatible APIs can provide azimuth and enable moonrise targeting.
 
 ---
 
-# 38. Future Milestones
+# 38. Future feature areas
 
-## Schedule execution
+## Capture and operational extensions
 
-* determine active schedule segment
-* interpolate desired PTZ position from segment progress
-* invoke calibrated ONVIF movement
-* support capture holds
-* support manual override
-* handle cron invocation frequency
-* handle stale schedule safely
+* manual override policy beyond the existing explicit movement commands
+* timelapse/capture orchestration after camera movement
+* weather-aware operational decisions
 
 ## Timelapse integration
 
