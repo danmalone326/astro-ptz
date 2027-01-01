@@ -8,7 +8,7 @@ from .config import Config
 from .state import JsonStateStore
 from .astronomy import AstronomyService
 from .schedule_service import ScheduleService
-from .ptz.apply_current import ApplyCurrentService
+from .ptz.apply_current import ApplyCurrentService, MoveVerificationError
 from .ptz.calibration import CalibrationService
 from .ptz.onvif_adapter import OnvifPtzAdapter
 
@@ -54,7 +54,11 @@ class Executor:
                     result.update({"last_move_cycle": now(), "last_move_result": move})
                     if move.get("moved"): result.update({"last_move_attempt": now(), "last_move_success": bool(move.get("within_tolerance", False)), "move_result": "success" if move.get("within_tolerance") else "failed", "current_move": move})
                     else: result.update({"move_result": "no_active_segment", "current_move": move})
-                except Exception as exc: result.update({"last_move_cycle": now(), "last_move_attempt": now(), "last_move_success": False, "last_error": f"move: {type(exc).__name__}", "move_result": "failed"})
+                except Exception as exc:
+                    result.update({"last_move_cycle": now(), "last_move_attempt": now(), "last_move_success": False, "last_error": f"move: {type(exc).__name__}", "move_result": "failed"})
+                    result.pop("current_move", None)
+                    if isinstance(exc, MoveVerificationError):
+                        result.update({"current_move": exc.move_result, "last_move_result": exc.move_result})
             ast = astronomy.initialize(); due = self.refresh_due(ast)
             if due:
                 ok, refresh = astronomy.refresh(); result.update({"last_refresh_attempt": now(), "last_refresh_success": ok, "last_refresh_result": refresh.get("last_error")})

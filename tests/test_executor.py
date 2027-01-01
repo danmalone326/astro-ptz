@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta
 import fcntl
+from astro_ptz.cli import executor_text
 from astro_ptz.executor import Executor
+from astro_ptz.ptz.apply_current import MoveVerificationError
 
 class Store:
     def __init__(self, value): self.value = value
@@ -69,11 +71,45 @@ def test_move_due_tolerance_and_old_state_compatibility(config):
 def test_move_cycle_success_failure_no_active_and_not_due(config):
     fresh = {"days": {"x": {}}, "stale": False, "missing_dates": [], "last_refresh": datetime.now().astimezone().isoformat()}
     service, _ = subject(config, fresh); result = service.run(); assert result["last_move_cycle"] and result["last_move_attempt"]
-    failed, _ = subject(config, fresh); failed.store.write({}); failed.move = lambda _: (_ for _ in ()).throw(RuntimeError())
+    failed, _ = subject(config, fresh); failed.store.write({"current_move": result["current_move"]}); failed.move = lambda _: (_ for _ in ()).throw(RuntimeError())
     result = failed.run(); assert result["last_move_cycle"] and result["last_move_attempt"] and not result["last_move_success"]
+    assert "current_move" not in result and "move: failed" in executor_text("run", result)
     inactive, _ = subject(config, fresh); inactive.store.write({}); inactive.move = lambda _: {"moved": False, "plan": {"active": False}}
     result = inactive.run(); assert result["last_move_cycle"] and "last_move_attempt" not in result
     inactive.store.write({"last_move_cycle": datetime.now().astimezone().isoformat()}); inactive.run(); assert "last_move_attempt" not in inactive.status()
+
+def test_executor_logs_verification_timeout_when_no_position_could_be_read(config):
+    service, events = subject(config)
+    move = {
+        "moved": True,
+        "requested_target": {"pan": .1, "tilt": .2, "zoom": .3},
+        "verification_performed": True,
+        "within_tolerance": False,
+        "move_wait": {"timed_out": True, "last_read_error": "TimeoutError"},
+    }
+
+    def unverified_move(_):
+        events.append("move")
+        raise MoveVerificationError("Unable to verify camera position after move", move)
+
+    service.move = unverified_move
+    result = service.run()
+    log = executor_text("run", result)
+
+    assert {
+        "move: failed",
+        "desired_tilt: 0.2",
+        "final_pan: unavailable",
+        "final_tilt: unavailable",
+        "final_zoom: unavailable",
+        "verification_timed_out: True",
+        "verification_last_read_error: TimeoutError",
+    } <= set(log.splitlines())
+    assert service.status()["last_move_result"] == move
+    next_run = service.run()
+    assert next_run["last_move_cycle"] == result["last_move_cycle"]
+    assert "verification_timed_out" not in executor_text("run", next_run)
+    assert events.count("move") == 1
 
 def test_pause_resume_and_not_due_do_not_contact_move_but_maintenance_runs(config):
     stale = {"days": {}, "stale": True, "missing_dates": ["x"], "last_refresh": None}

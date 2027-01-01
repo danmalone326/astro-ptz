@@ -318,6 +318,9 @@ astro-ptz executor run [--json]
 ~~~
 **Side effects:** ASTRONOMY API when refresh is due; MOVES CAMERA when movement is due; WRITES STATE.
 **Behavior:** Acquires a non-blocking executor lock. On overlap it reports `already_running` and performs no camera, provider, or schedule work. Otherwise it can issue at most one all-axis AbsoluteMove, before astronomy refresh and schedule maintenance. A not-due movement cycle does not contact the camera. Due maintenance can refresh astronomy and rebuild schedule. Pause blocks autonomous movement but does not block maintenance. There is no autonomous correction loop.
+
+When post-move verification fails, the default output includes `final_tilt`, `final_zoom`, `pan_error_degrees`, `tilt_error`, `zoom_error`, and `verification_timed_out`. Missing readings and their errors are shown as `unavailable`. `verification_last_read_error` appears when polling encounters a read error. This output is enabled by default.
+
 **Options:** `--json`.
 **Exit status:** 0 for a completed executor invocation, including a reported `already_running` or recorded operational failure; 2 for caught command-level errors.
 ~~~bash

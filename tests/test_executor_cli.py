@@ -9,9 +9,40 @@ def test_pause_resume_and_status_text_are_concise():
 def test_run_text_handles_success_pause_overlap_and_retains_json_detail():
     text = executor_text("run", DETAIL)
     assert "desired_pan: 0.1" in text and "plan" not in text
+    assert "final_tilt" not in text and "verification_timed_out" not in text
     assert "move: skipped" in executor_text("run", {"paused": True})
     assert executor_text("run", {"already_running": True}) == "executor run: already_running"
     assert DETAIL["last_move_result"]["plan"]
+
+def test_failed_verification_text_reports_axis_errors_and_missing_readings():
+    move = {
+        **DETAIL["current_move"],
+        "verification_performed": True,
+        "within_tolerance": False,
+        "final_tilt": .7,
+        "final_zoom": None,
+        "final_error": {
+            "pan": {"absolute_degrees": 0.0},
+            "tilt": {"absolute": .5},
+            "zoom": {"absolute": float("inf")},
+        },
+        "move_wait": {"timed_out": True},
+    }
+    result = {**DETAIL, "current_move": move, "move_result": "failed", "last_move_success": False}
+
+    text = executor_text("run", result)
+
+    assert {
+        "move: failed",
+        "final_pan: 0.1",
+        "final_tilt: 0.7",
+        "final_zoom: unavailable",
+        "pan_error_degrees: 0.0",
+        "tilt_error: 0.5",
+        "zoom_error: unavailable",
+        "verification_timed_out: True",
+    } <= set(text.splitlines())
+    assert "plan" not in text
 
 def test_run_text_uses_current_cycle_not_historical_move():
     value = {**DETAIL, "movement_due": False, "move_result": "not_due"}

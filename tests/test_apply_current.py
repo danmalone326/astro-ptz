@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 import pytest
 
@@ -65,6 +66,21 @@ def test_timeout_reports_last_position_and_never_corrects(config):
     assert len(adapter.moves) == 1 and result["move_wait"]["timed_out"]
     assert not result["within_tolerance"] and result["final_pan"] == -.7 and result["move_wait"]["poll_count"] == 3
 
+def test_failed_all_axis_verification_retains_reported_tilt_and_missing_zoom(config):
+    config = replace(config, ptz_move_wait_timeout_seconds=.5)
+    desired_pan = target(config)
+    camera = FakeAdapter(polls=[Position(desired_pan, .4, None)])
+
+    result = service(config, camera, FakeClock()).apply(schedule(), at(1786734900000), move=True, axes="all")
+
+    assert len(camera.moves) == 1
+    assert result["move_wait"]["timed_out"]
+    assert result["final_pan"] == desired_pan
+    assert result["final_tilt"] == .4
+    assert result["final_zoom"] is None
+    assert result["final_error"]["tilt"]["absolute"] == .4
+    assert not result["final_error"]["zoom"]["within_tolerance"]
+
 def test_no_wait_skips_all_post_move_reads_and_verification(config):
     adapter = FakeAdapter(); result = service(config, adapter).apply(schedule(), at(1786734900000), move=True, no_wait=True)
     assert len(adapter.moves) == 1 and adapter.status_reads == 0
@@ -82,8 +98,10 @@ def test_transient_read_failure_retries_but_permanent_failure_is_clear(config):
     result = service(config, adapter, clock).apply(schedule(), at(1786734900000), move=True)
     assert result["within_tolerance"] and result["move_wait"]["poll_count"] == 1 and len(adapter.moves) == 1
     failed = FakeAdapter(failures=[True] * 100); config = config.__class__(**{**config.__dict__, "ptz_move_wait_timeout_seconds": .25})
-    with pytest.raises(ApplyCurrentError, match="Unable to verify camera position after move"):
+    with pytest.raises(ApplyCurrentError, match="Unable to verify camera position after move") as raised:
         service(config, failed, FakeClock()).apply(schedule(), at(1786734900000), move=True)
+    assert raised.value.move_result["move_wait"]["timed_out"]
+    assert raised.value.move_result["move_wait"]["last_read_error"] == "RuntimeError"
     assert len(failed.moves) == 1
 
 def test_seam_error_tilt_missing_move_failure_and_inactive_are_safe(config):
