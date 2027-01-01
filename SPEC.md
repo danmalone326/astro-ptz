@@ -1458,6 +1458,8 @@ Static `PTZ_FRAMING` policy provides finite numeric tilt and zoom values for eac
 
 `executor run` is a short-lived, one-minute-systemd-heartbeat invocation, not a daemon. Application minute intervals control movement and refresh with a five-second early tolerance. It has a non-blocking lock, performs at most one all-axis move before maintenance, persists status, and returns `already_running` on overlap without doing work. `last_move_cycle` is separate from attempts; failed and no-active-segment due cycles advance it, while paused cycles do not. Not-due cycles avoid camera access but still check maintenance. Pause blocks autonomous movement only. Missing, malformed, stale, incomplete, or due astronomy refreshes; successful refresh rebuilds schedule. The executor has no autonomous correction loop.
 
+Failed post-move verification includes the final reported tilt and zoom, absolute error for each axis, and whether polling timed out in the executor's default output. Pan error is in degrees. Tilt and zoom errors use camera coordinates. The output identifies unavailable readings and includes the last polling read error when present. These diagnostics use the existing verification polls and require no configuration.
+
 ## Standard Sunrise-Sunset.org v2 compatibility
 
 Standard v2 supports solar scheduling. Missing lunar position/moonrise azimuth does not make state stale; moonrise capture is skipped diagnostically. Enhanced compatible APIs can provide azimuth and enable moonrise targeting.

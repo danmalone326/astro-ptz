@@ -24,6 +24,27 @@ def emit(value: object, as_json: bool) -> None:
 def summary(state: dict, kind: str) -> dict:
     if kind == "astronomy": return {key: state.get(key) for key in ("last_refresh", "missing_dates", "stale", "last_error", "aliases")}
     return {key: state.get(key) for key in ("generated_at", "valid", "segment_count", "first_segment_start", "last_segment_end", "last_error")}
+
+
+def _verification_failure_lines(move: dict) -> list[str]:
+    wait = move["move_wait"]
+    errors = move.get("final_error", {})
+    lines = []
+    for axis, error_key, label in (
+        ("pan", "absolute_degrees", "pan_error_degrees"),
+        ("tilt", "absolute", "tilt_error"),
+        ("zoom", "absolute", "zoom_error"),
+    ):
+        position = move.get(f"final_{axis}")
+        lines.append(f"final_{axis}: {position if position is not None else 'unavailable'}")
+        error = errors.get(axis, {}).get(error_key) if position is not None else None
+        lines.append(f"{label}: {error if error is not None else 'unavailable'}")
+    lines.append(f"verification_timed_out: {wait['timed_out']}")
+    if "last_read_error" in wait:
+        lines.append(f"verification_last_read_error: {wait['last_read_error']}")
+    return lines
+
+
 def executor_text(action: str, value: dict) -> str:
     if action == "pause": return "executor paused"
     if action == "resume": return "executor resumed"
@@ -37,8 +58,14 @@ def executor_text(action: str, value: dict) -> str:
             target = move.get("requested_target", {})
             for key in ("pan", "tilt", "zoom"):
                 if key in target: lines.append(f"desired_{key}: {target[key]}")
-            for key in ("final_pan", "within_tolerance"):
-                if key in move: lines.append(f"{key}: {move[key]}")
+            if move.get("verification_performed") and move.get("within_tolerance") is False:
+                lines.extend(_verification_failure_lines(move))
+            elif "final_pan" in move:
+                lines.append(f"final_pan: {move['final_pan']}")
+            if "within_tolerance" in move:
+                lines.append(f"within_tolerance: {move['within_tolerance']}")
+        elif value.get("move_result") == "failed":
+            lines.append("move: failed")
         else: lines += ["move: skipped", "reason: not_due"]
         lines.append("astronomy_refresh: " + ("success" if value.get("last_refresh_success") else "skipped"))
         lines.append("schedule_build: " + ("success" if value.get("last_schedule_build_result") else "skipped"))

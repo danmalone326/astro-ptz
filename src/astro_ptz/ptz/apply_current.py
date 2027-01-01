@@ -11,6 +11,14 @@ from .move_wait import wait_for_completion
 from .astro_targeting import AstroTargetAzimuthPreference
 
 class ApplyCurrentError(ValueError): pass
+
+
+class MoveVerificationError(ApplyCurrentError):
+    def __init__(self, message: str, move_result: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.move_result = move_result
+
+
 class PtzAdapter(Protocol):
     def position(self) -> Position: ...
     def capabilities(self) -> Any: ...
@@ -60,19 +68,24 @@ class ApplyCurrentService:
         if self.clock is not None: options["clock"] = self.clock
         if self.sleeper is not None: options["sleeper"] = self.sleeper
         waited = wait_for_completion(self.adapter, error_for=error_for, timeout_seconds=self.config.ptz_move_wait_timeout_seconds, poll_interval_seconds=self.config.ptz_move_poll_interval_seconds, **options)
-        if waited.position is None or waited.error is None:
-            detail = f": {waited.last_read_error}" if waited.last_read_error else ""
-            raise ApplyCurrentError(f"Unable to verify camera position after move{detail}")
         result.update({
             "waited_for_completion": True,
             "verification_performed": True,
             "within_tolerance": waited.within_tolerance,
+            "move_wait": waited.as_dict(),
+        })
+        if waited.position is None or waited.error is None:
+            detail = f": {waited.last_read_error}" if waited.last_read_error else ""
+            raise MoveVerificationError(f"Unable to verify camera position after move{detail}", result)
+
+        result.update({
             "post_move_pan": waited.position.pan,
             "final_pan": waited.position.pan,
             "post_move_error": waited.error["pan"],
             "final_error": waited.error,
-            "move_wait": waited.as_dict(),
         })
+        if not waited.within_tolerance:
+            result.update({"final_tilt": waited.position.tilt, "final_zoom": waited.position.zoom})
         return result
     @staticmethod
     def _error(actual: float, desired: float, minimum: float, maximum: float, slope: float) -> dict[str, float | bool]:

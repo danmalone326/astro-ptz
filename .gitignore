@@ -22,6 +22,7 @@ config/astro_ptz.py
 
 # Runtime state
 state/
+/astro-ptz-repro/
 *.lock
 *.tmp
 

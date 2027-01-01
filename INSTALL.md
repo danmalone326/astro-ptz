@@ -283,6 +283,8 @@ sudo -u astro-ptz /opt/astro-ptz/.venv/bin/astro-ptz \
 
 Use astronomy show for provider/cache/stale-state information, schedule show for persisted schedule status, and --json for full diagnostics. Provider failures normally appear in astronomy state; ONVIF failures in PTZ or executor output; calibration errors in calibration-fit output; lock overlap as already_running; and stale astronomy in astronomy show or status.
 
+For a move that fails verification, compare the requested coordinates with the final readings and per-axis errors in the executor journal. The log for that run reports whether polling timed out and flags unavailable readings.
+
 ## 16. Updating astro-ptz
 
 Use a controlled upgrade sequence:
